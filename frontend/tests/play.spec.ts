@@ -1,0 +1,181 @@
+declare const process: { env: Record<string, string | undefined> };
+import { test, expect } from "@playwright/test";
+test("two-photo sandbox", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => {
+    if (m.type() === "error") errors.push(m.text());
+  });
+  await page.goto("/");
+  await expect(page.getByText("Paused")).toBeVisible({ timeout: 15000 });
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: "/tmp/segplay.png" });
+  const c = page.locator("canvas"),
+    r = (await c.boundingBox())!;
+  const start = await c.screenshot();
+  await page.mouse.move(r.x + r.width * 0.32, r.y + r.height * 0.31);
+  await page.mouse.down();
+  await page.mouse.move(r.x + r.width * 0.48, r.y + r.height * 0.22, {
+    steps: 16,
+  });
+  await page.mouse.up();
+  await expect(page.getByText("Playing")).toBeVisible();
+  await page.keyboard.press("g");
+  await expect(page.getByTitle("Reverse gravity")).toHaveClass(/active/);
+  await page.waitForTimeout(450);
+  expect((await c.screenshot()).equals(start)).toBe(false);
+  await page.keyboard.press("r");
+  await expect(page.getByText("Paused")).toBeVisible();
+  await page.waitForTimeout(100);
+  expect((await c.screenshot()).equals(start)).toBe(true);
+  await page.reload();
+  await expect(page.getByText("Paused")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+test("lab export", async ({ page }) => {
+  test.setTimeout(420000);
+  page.on("pageerror", (e) => console.error(e));
+  await page.goto("/");
+  await page.getByText("Paused").waitFor();
+  await page.getByText("New scene").click();
+  await page.getByText("Three-object lab").click();
+  await page.getByText("Shape study").waitFor();
+  await page.getByText("Experiment", { exact: true }).click();
+  await page.getByText("Load example labels").click();
+  await expect(page.locator("label").filter({ hasText: "✓" })).toHaveCount(3);
+  if (!process.env.FULL) await page.locator("select").selectOption("1");
+  await page.getByText("Run trials").click();
+  await page.getByText("Download CSV").waitFor({ timeout: 390000 });
+  const download = page.waitForEvent("download");
+  await page.getByText("Download CSV").click();
+  const file = await download;
+  await file.saveAs(
+    process.env.FULL ? "../docs/results.csv" : "test-results/check.csv",
+  );
+  await expect(page.locator("tbody tr")).toHaveCount(27);
+  if (process.env.FULL) {
+    for (const mode of ["box", "hull", "contour"]) {
+      const shot = page.waitForEvent("download");
+      await page.getByText("Mug-" + mode + "-throw", { exact: true }).click();
+      await (await shot).saveAs("../docs/" + mode + ".png");
+    }
+  }
+});
+test("editor accepts differences, imported masks and single photo", async ({
+  page,
+}) => {
+  test.setTimeout(90000);
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/");
+  await page.getByText("Paused").waitFor();
+  for (const pair of [true, false]) {
+    await page.getByText("New scene").click();
+    if (!pair) await page.locator("select").selectOption("single");
+    await page.locator("[name=source]").setInputFiles("../fixtures/pair.png");
+    if (pair)
+      await page
+        .locator("[name=background]")
+        .setInputFiles("../fixtures/empty.png");
+    await page.getByText("Preview photo").click();
+    await page.getByText("Selection mode").waitFor();
+    const canvas = page.locator("canvas");
+    for (const name of ["Mug", "Book"]) {
+      if (pair) {
+        const r = (await canvas.boundingBox())!;
+        if (name === "Mug")
+          await canvas.click({
+            position: { x: r.width * 0.32, y: r.height * 0.3 },
+          });
+        else {
+          await page.mouse.move(r.x + r.width * 0.16, r.y + r.height * 0.65);
+          await page.mouse.down();
+          await page.mouse.move(r.x + r.width * 0.8, r.y + r.height * 0.9, {
+            steps: 4,
+          });
+          await page.mouse.up();
+        }
+      } else
+        await page
+          .locator("input[type=file]")
+          .setInputFiles("../fixtures/" + name + ".png");
+      await page.getByLabel("Object name").fill(name);
+      await page.getByText("Accept", { exact: true }).click();
+    }
+    await page.getByText("Prepare scene").click();
+    await page.getByText("Paused").waitFor();
+    await page.getByTitle("Preview clean background").click();
+    await expect(page.getByText("Background", { exact: true })).toBeVisible();
+    await page.getByTitle("Preview clean background").click();
+    await page.setViewportSize({ width: 710, height: 950 });
+    await page.keyboard.press("d");
+    await expect(page.getByText("Outlines")).toHaveClass(/active/);
+    await page.setViewportSize({ width: 1360, height: 900 });
+  }
+  await page.context().setOffline(true);
+  const initial = await page.locator("canvas").screenshot();
+  await page.keyboard.press("Space");
+  await page.waitForTimeout(900);
+  await page.keyboard.press("Space");
+  expect((await page.locator("canvas").screenshot()).equals(initial)).toBe(
+    false,
+  );
+  await page.keyboard.press("r");
+  await page.waitForTimeout(100);
+  expect((await page.locator("canvas").screenshot()).equals(initial)).toBe(
+    true,
+  );
+  expect(errors).toEqual([]);
+});
+test("capture first mug and book contact", async ({ page }) => {
+  await page.goto("/");
+  await page.getByText("Paused").waitFor();
+  for (const mode of ["box", "hull", "contour"]) {
+    await page.evaluate(async (mode) => {
+      const moduleAt = (url: string) => import(url);
+      const { World } = await moduleAt("/src/world.ts");
+      const { assets } = await moduleAt("/src/api.ts");
+      const { paint } = await moduleAt("/src/canvas.ts");
+      const scene = await (
+        await fetch("/api/scenes/" + location.hash.slice(1))
+      ).json();
+      const images = await assets(scene);
+      const w = new World(scene.manifest, mode);
+      w.paused = false;
+      for (let i = 0; i < 140; i++) {
+        w.step();
+        if (
+          w.engine.pairs.list.some(
+            (p: {
+              isActive: boolean;
+              bodyA: { isStatic: boolean };
+              bodyB: { isStatic: boolean };
+            }) => p.isActive && !p.bodyA.isStatic && !p.bodyB.isStatic,
+          )
+        ) {
+          const canvas = document.createElement("canvas");
+          canvas.width = 960;
+          canvas.height = 600;
+          paint(canvas.getContext("2d"), w, images, true);
+          const close = document.createElement("canvas");
+          close.width = 600;
+          close.height = 210;
+          close
+            .getContext("2d")!
+            .drawImage(canvas, 180, 440, 360, 126, 0, 0, 600, 210);
+          document.body.replaceChildren(close);
+          w.dispose();
+          return;
+        }
+      }
+      throw Error("No contact");
+    }, mode);
+    await page.locator("canvas").screenshot({
+      path:
+        (process.env.CONTACT ? "../docs/" : "test-results/") +
+        "contact-" +
+        mode +
+        ".png",
+    });
+  }
+});

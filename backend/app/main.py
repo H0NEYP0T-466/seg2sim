@@ -1,0 +1,254 @@
+import json
+import re
+from hashlib import sha256
+from pathlib import Path
+from typing import Annotated, Literal, Protocol
+from uuid import uuid4
+
+import cv2
+import numpy as np
+from fastapi import FastAPI, Form, UploadFile
+from fastapi.responses import FileResponse
+from PIL import Image
+from pydantic import BaseModel, Field
+
+from .segment import Box, Click, Difference, Health, Sam
+from .vision import decode, extract, reject
+
+root = Path(__file__).resolve().parents[2] / "data"
+app = FastAPI(title="Seg2Sim")
+
+
+class Candidate(BaseModel):
+    mask_id: str
+    preview_url: str
+    cached: bool = False
+    warnings: list[str] = []
+
+
+class Selection(BaseModel):
+    mask_id: str
+    label: str = Field(min_length=1, max_length=50)
+
+
+class Request(BaseModel):
+    objects: list[Selection] = Field(min_length=1, max_length=12)
+    epsilon_ratio: float = Field(default=0.01, gt=0, le=0.1)
+
+
+Point = tuple[float, float]
+
+
+class Object(Selection):
+    id: str
+    mask_url: str
+    sprite_url: str
+    crop: tuple[int, int, int, int]
+    centroid: Point
+    pivot: Point
+    shapes: dict[str, list[Point]]
+    warnings: list[str]
+
+
+class Manifest(BaseModel):
+    id: str
+    width: int
+    height: int
+    epsilon_ratio: float
+    background_url: str
+    objects: list[Object]
+
+
+class Scene(BaseModel):
+    id: str
+    width: int
+    height: int
+    mode: Literal["pair", "single"]
+    preview_url: str
+    empty_url: str | None = None
+    manifest: Manifest | None = None
+
+
+def uid():
+    return uuid4().hex
+
+
+def folder(sid):
+    if (
+        not re.fullmatch("[a-f0-9]{32}", sid)
+        or not (root / sid / "scene.json").exists()
+    ):
+        reject("Scene not found. Create a new scene.", 404)
+    return root / sid
+
+
+def save(scene):
+    path = root / scene.id
+    tmp = path / uid()
+    tmp.write_text(scene.model_dump_json())
+    tmp.replace(path / "scene.json")
+
+
+def asset(sid, image, key=None):
+    key = key or uid()
+    image.save(root / sid / (key + ".png"))
+    return f"/api/scenes/{sid}/assets/{key}"
+
+
+def read(sid, url):
+    with Image.open(root / sid / (url.split("/")[-1] + ".png")) as im:
+        return im.copy()
+
+
+@app.get("/api/scenes/{sid}")
+def get(sid: str) -> Scene:
+    return Scene.model_validate_json((folder(sid) / "scene.json").read_text())
+
+
+@app.get("/api/scenes/{sid}/assets/{key}", response_class=FileResponse)
+def fetch(sid: str, key: str):
+    path = folder(sid)
+    if not re.fullmatch("[a-f0-9]{32}", key) or not (path / (key + ".png")).exists():
+        reject("Missing asset. Rebuild scene.", 404)
+    return FileResponse(path / (key + ".png"), media_type="image/png")
+
+
+@app.post("/api/scenes")
+def create(
+    source: UploadFile,
+    mode: Annotated[Literal["pair", "single"], Form()],
+    background: UploadFile | None = None,
+) -> Scene:
+    src = decode(source)
+    if mode == "pair" and not background:
+        reject("Add an empty background.")
+    bg = decode(background, src.size) if background else None
+    sid = uid()
+    (root / sid).mkdir(parents=True)
+    s = Scene(
+        id=sid,
+        mode=mode,
+        width=src.width,
+        height=src.height,
+        preview_url=asset(sid, src),
+        empty_url=asset(sid, bg) if bg else None,
+    )
+    save(s)
+    return s
+
+
+def candidate(sid, mask):
+    key = uid()
+    if cv2.connectedComponents(np.asarray(mask))[0] != 2:
+        reject(
+            "Disconnected regions. Select a tighter box or import one connected object."
+        )
+    url = asset(sid, mask, key)
+    (root / sid / (key + ".mask")).touch()
+    return Candidate(mask_id=key, preview_url=url)
+
+
+@app.post("/api/scenes/{sid}/masks/import")
+def upload(sid: str, mask: UploadFile) -> Candidate:
+    s = get(sid)
+    return candidate(sid, decode(mask, (s.width, s.height), True))
+
+
+@app.post("/api/scenes/{sid}/prepare")
+def prepare(sid: str, req: Request) -> Manifest:
+    s = get(sid)
+    src = read(sid, s.preview_url)
+    occupied = np.zeros((s.height, s.width), dtype=np.uint8)
+    objects = []
+    for sel in req.objects:
+        key = sel.mask_id
+        if (
+            not re.fullmatch("[a-f0-9]{32}", key)
+            or not (root / sid / (key + ".mask")).exists()
+        ):
+            reject("Import a mask belonging to this scene.")
+        url = f"/api/scenes/{sid}/assets/{key}"
+        mask = read(sid, url)
+        if np.any(occupied & np.asarray(mask)):
+            reject("Masks overlap. Remove or replace a selection.")
+        occupied |= np.asarray(mask)
+        sprite, info = extract(src, mask, req.epsilon_ratio)
+        objects.append(
+            Object(
+                **sel.model_dump(),
+                id=key,
+                mask_url=url,
+                sprite_url=asset(sid, sprite),
+                **info,
+            )
+        )
+    bg = s.empty_url
+    if not bg:
+        expanded = cv2.dilate(occupied, np.ones((5, 5), np.uint8))
+        repaired = cv2.inpaint(np.asarray(src), expanded, 3, cv2.INPAINT_TELEA)
+        bg = asset(sid, Image.fromarray(repaired))
+    s.manifest = Manifest(
+        id=sid,
+        width=s.width,
+        height=s.height,
+        background_url=bg,
+        objects=objects,
+        epsilon_ratio=req.epsilon_ratio,
+    )
+    save(s)
+    return s.manifest
+
+
+class Adapter(Protocol):
+    def info(self) -> Health: ...
+    def predict(self, src, prompt) -> np.ndarray: ...
+
+
+sam = Sam()
+
+
+@app.get("/api/health")
+def health() -> Health:
+    return sam.info()
+
+
+@app.post("/api/scenes/{sid}/masks")
+def predict(
+    sid: str, prompt: Click | Box, method: Literal["sam", "difference"] = "sam"
+) -> Candidate:
+    s = get(sid)
+    if isinstance(prompt, Click):
+        x, y = prompt.xy
+        ok = 0 <= x < s.width and 0 <= y < s.height
+    else:
+        x, y, r, b = prompt.xyxy
+        ok = 0 <= x < r <= s.width and 0 <= y < b <= s.height
+    if not ok:
+        reject("Select a point or box inside the image.")
+    model: Adapter = sam
+    if method == "difference":
+        if not s.empty_url:
+            reject("Difference needs an empty background.")
+        model = Difference(read(sid, s.empty_url))
+    src = read(sid, s.preview_url)
+    meta = dict(
+        image=sha256(src.tobytes()).hexdigest(),
+        size=src.size,
+        prompt=prompt.model_dump(),
+        model=model.info().model_dump(),
+        processing="binary-v1-threshold30",
+    )
+    key = sha256(json.dumps(meta, sort_keys=True).encode()).hexdigest()
+    path = root / sid / (key + ".json")
+    if path.exists():
+        return Candidate(**json.loads(path.read_text())["candidate"]).model_copy(
+            update={"cached": True}
+        )
+    a = model.predict(src, prompt)
+    if not a.any():
+        reject("Empty prediction. Try another prompt.")
+    result = candidate(sid, Image.fromarray(a.astype("uint8") * 255))
+    tmp = root / sid / uid()
+    tmp.write_text(json.dumps(dict(**meta, candidate=result.model_dump())))
+    tmp.replace(path)
+    return result
