@@ -79,6 +79,8 @@ test("editor accepts differences, imported masks and single photo", async ({
         .setInputFiles("../fixtures/empty.png");
     await page.getByText("Preview photo").click();
     await page.getByText("Selection mode").waitFor();
+    if (pair)
+      await page.getByLabel("Segmentation method").selectOption("difference");
     const canvas = page.locator("canvas");
     for (const name of ["Mug", "Book"]) {
       if (pair) {
@@ -178,4 +180,46 @@ test("capture first mug and book contact", async ({ page }) => {
         ".png",
     });
   }
+});
+
+test("real SAM selects two objects on a fresh upload", async ({ page }) => {
+  test.skip(process.env.TEST_SAM !== "1", "Requires local ViT-B weights");
+  test.setTimeout(240000);
+  await page.goto("/");
+  await page.getByText("Paused").waitFor();
+  await page.getByText("New scene").click();
+  await page.locator("[name=source]").setInputFiles("../fixtures/pair.png");
+  await page
+    .locator("[name=background]")
+    .setInputFiles("../fixtures/empty.png");
+  await page.getByText("Preview photo").click();
+  await expect(page.getByLabel("Segmentation method")).toHaveValue("sam", {
+    timeout: 15000,
+  });
+  const c = page.locator("canvas");
+  const r = (await c.boundingBox())!;
+  for (const label of ["Mug", "Book"]) {
+    const response = page.waitForResponse(
+      (res) => res.url().includes("/masks?method=sam"),
+      { timeout: 160000 },
+    );
+    const x = (u: number) => r.x + (r.width * u) / 960;
+    const y = (v: number) => r.y + (r.height * v) / 600;
+    if (label === "Mug") {
+      await page.mouse.click(x(280.5), y(160.5));
+    } else {
+      await page.mouse.move(x(202.5), y(415.5));
+      await page.mouse.down();
+      await page.mouse.move(x(684.5), y(504.5), { steps: 4 });
+      await page.mouse.up();
+    }
+    const res = await response;
+    expect(res.status(), await res.text()).toBe(200);
+    expect((await res.json()).cached).toBe(false);
+    await page.getByLabel("Object name").fill(label);
+    await page.getByText("Accept", { exact: true }).click();
+  }
+  await page.getByText("Prepare scene").click();
+  await expect(page.getByText("Paused")).toBeVisible({ timeout: 15000 });
+  await expect(page.locator(".row")).toHaveCount(2);
 });

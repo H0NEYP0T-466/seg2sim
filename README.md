@@ -36,21 +36,27 @@ Space plays or pauses. G flips gravity, R resets and D toggles the actual collis
 ## Bring a photo
 
 1. Use New scene. Shoot an empty desk and then the objects on the same desk. Fix camera position, focus, exposure and lighting. Upload the shot with objects as source. JPEG and PNG are supported up to 16 MiB and 12 million pixels per file. Smaller images near 960 × 600 work best.
-2. Select a point or box in Photo difference mode. This baseline labels connected pixels with a maximum absolute RGB channel difference above 30. A box keeps the largest changed component inside it. Camera shake, matching colors and cast shadows can spoil the result. Retry with a tighter box or import a full-resolution black and white PNG for each object. Match dimensions after EXIF rotation. Use white foreground, black background, no antialiasing. A disconnected mask must be corrected before import.
+2. For the model-free baseline, select Photo difference and click or draw a box. This baseline labels connected pixels with a maximum absolute RGB channel difference above 30. A box keeps the largest changed component inside it. Camera shake, matching colors and cast shadows can spoil the result. Retry with a tighter box or import a full-resolution black and white PNG for each object. Match dimensions after EXIF rotation. Use white foreground, black background, no antialiasing. A disconnected mask must be corrected before import.
 3. Name and accept each proposal. Remove unwanted masks before preparing. If masks overlap the API refuses preparation and the editor keeps your selections. Saved scenes retain the latest prepared objects. Draft edits are local to the editor.
 4. Single photo mode needs SAM or PNG masks. The backend dilates the union by two pixels and applies Telea inpainting once with radius 3 to the original image. Move objects to inspect repairs. Inpainting invents texture and may leave shadows. For a clean reference, prefer the empty plate.
 
 ## Optional segmentation
 
-The adapter targets the original Segment Anything Python interface. Supply a trusted compatible SAM v1 checkpoint and matching torch / torchvision builds for your machine. In the backend directory, for example:
+The adapter uses Meta’s original SAM ViT-B. To enable CPU inference on Linux with Python 3.12, run these commands from the repository root. The checkpoint is stored locally and excluded from Git.
 
 ```sh
-uv pip install torch torchvision segment-anything
-export SAM_MODEL=vit_b SAM_DEVICE=cpu SAM_CHECKPOINT=/absolute/path/to/sam_vit_b.pth
+cd backend
+uv sync --locked --extra sam
+.venv/bin/python download_sam.py
+TEST_SAM=1 .venv/bin/pytest tests/test_sam.py -qs
 .venv/bin/uvicorn app.main:app
 ```
 
-These optional dependencies are outside the base lock. A subsequent exact uv sync may remove them. Restart after changing weights. See `.env.example` for variables. GET /api/health checks package presence and the checkpoint file, then reports device and checkpoint SHA-256. Loading happens on first prompt. Model failures return 503 and leave imports available. Inference and SAM 3.1 compatibility remain unverified. API documentation lives at http://127.0.0.1:8000/docs. With the API running use `cd frontend && npm run types` after schema changes.
+The downloader checks the SHA-256 of [Meta’s ViT-B checkpoint](https://github.com/facebookresearch/segment-anything#model-checkpoints) before placing it at `backend/weights/sam_vit_b_01ec64.pth`. Running the downloader again verifies the file in place. Use the SAM extra on future syncs to keep the CPU packages installed. No network access is needed for inference.
+
+Open New scene and upload a photo. The editor selects Local SAM when available. Click inside an object or draw a box. The first prompt initializes the model and encodes the image. Further prompts on that image reuse the embedding. Photo difference remains available for aligned pairs. The bundled example uses saved masks.
+
+GET /api/health reports package availability, device and checkpoint SHA-256. Restart after changing the optional variables in `.env.example`. Only use trusted custom checkpoint files. The default checkpoint hash is verified before loading. SAM 3.1 is outside this configuration. API documentation lives at http://127.0.0.1:8000/docs. With the API running use `cd frontend && npm run types` after schema changes.
 
 ## Verify
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Trash2, Upload } from "lucide-react";
 import { api, fixture, load, prepare, type Mask, type Scene } from "./api";
+import type { components } from "./schema";
 type Open = (task: Promise<Scene>, title: string) => Promise<void>;
 export function Create({ open }: { open: Open }) {
   const [pair, toggle] = useState(true);
@@ -78,7 +79,18 @@ export function Edit({ s, open }: { s: Scene; open: Open }) {
     [error, fail] = useState(""),
     [busy, wait] = useState(false),
     [eps, tolerance] = useState((s.manifest?.epsilon_ratio ?? 0.01) * 100);
-  const [method, choose] = useState(s.mode === "pair" ? "difference" : "sam");
+  const [health, setHealth] = useState<components["schemas"]["Health"]>();
+  const [chosen, choose] = useState<string>();
+  const method =
+    chosen ?? (health?.available || s.mode === "single" ? "sam" : "difference");
+  useEffect(() => {
+    const control = new AbortController();
+    fetch("/api/health", { signal: control.signal })
+      .then((r) => (r.ok ? r.json() : undefined))
+      .then(setHealth)
+      .catch(() => {});
+    return () => control.abort();
+  }, []);
   const c = useRef<HTMLCanvasElement>(null);
   const start = useRef<number[] | null>(null);
   const [rect, box] = useState<number[]>();
@@ -221,11 +233,21 @@ export function Edit({ s, open }: { s: Scene; open: Open }) {
       <aside>
         <section>
           <h4>Select an object</h4>
-          <select value={method} onChange={(e) => choose(e.target.value)}>
+          <select
+            aria-label="Segmentation method"
+            disabled={busy}
+            value={method}
+            onChange={(e) => choose(e.target.value)}
+          >
             {s.mode === "pair" && (
               <option value="difference">Photo difference</option>
             )}
-            <option value="sam">Local SAM</option>
+            <option value="sam">
+              Local SAM
+              {health?.available
+                ? " · " + health.model + " · " + health.device
+                : ""}
+            </option>
           </select>
           <label>
             Import binary PNG
@@ -244,7 +266,16 @@ export function Edit({ s, open }: { s: Scene; open: Open }) {
               }}
             />
           </label>
-          {busy && <p>Finding mask…</p>}
+          {method === "sam" && health && !health.available && (
+            <p>Local SAM unavailable. Check the weights or import a PNG.</p>
+          )}
+          {busy && (
+            <p>
+              {method === "sam"
+                ? "Running SAM. The first selection can take longer on CPU…"
+                : "Finding mask…"}
+            </p>
+          )}
           {error && <p role="alert">{error}</p>}
           {current && (
             <>

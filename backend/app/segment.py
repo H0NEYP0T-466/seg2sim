@@ -1,7 +1,8 @@
+import logging
 import os
 import threading
 from functools import lru_cache
-from hashlib import sha256
+from hashlib import file_digest, sha256
 from importlib.util import find_spec
 from pathlib import Path
 from typing import Literal
@@ -32,24 +33,39 @@ class Health(BaseModel):
     device: str
 
 
+DEFAULT_WEIGHTS = (
+    Path(__file__).resolve().parents[1] / "weights" / "sam_vit_b_01ec64.pth"
+)
+SAM_SHA256 = "ec2df62732614e57411cdcf32a23ffdf28910380d03139ee0f4fcbe91eb8c912"
+
+
 class Sam:
     def __init__(self):
-        self.path = Path(os.getenv("SAM_CHECKPOINT", ""))
         self.kind = os.getenv("SAM_MODEL", "vit_b")
+        configured = os.getenv("SAM_CHECKPOINT")
+        self.path = (
+            Path(configured).expanduser()
+            if configured
+            else (DEFAULT_WEIGHTS if self.kind == "vit_b" else Path())
+        )
+        self.image_key = None
         self.device = os.getenv("SAM_DEVICE", "cpu")
         self.lock = threading.Lock()
 
-    @lru_cache
     def info(self):
+        return self._info(self.path.stat().st_mtime_ns if self.path.is_file() else None)
+
+    @lru_cache(maxsize=1)
+    def _info(self, modified):
         available = self.path.is_file() and all(
             find_spec(p) for p in ("segment_anything", "torch", "torchvision")
         )
         checkpoint = "none"
         if available:
             with self.path.open("rb") as f:
-                import hashlib
-
-                checkpoint = hashlib.file_digest(f, "sha256").hexdigest()
+                checkpoint = file_digest(f, "sha256").hexdigest()
+            if self.path == DEFAULT_WEIGHTS and checkpoint != SAM_SHA256:
+                available = False
         return Health(
             available=available,
             model=self.kind,
@@ -57,8 +73,8 @@ class Sam:
             device=self.device,
         )
 
-    @lru_cache
-    def predictor(self):
+    @lru_cache(maxsize=1)
+    def predictor(self, checkpoint_hash):
         from segment_anything import SamPredictor, sam_model_registry
 
         return SamPredictor(
@@ -74,8 +90,13 @@ class Sam:
             )
         try:
             with self.lock:
-                p = self.predictor()
-                p.set_image(np.asarray(src))
+                checkpoint = self.info().checkpoint
+                p = self.predictor(checkpoint)
+                key = (checkpoint, src.size, sha256(src.tobytes()).digest())
+                if self.image_key != key:
+                    self.image_key = None
+                    p.set_image(np.array(src))
+                    self.image_key = key
                 args = (
                     dict(
                         point_coords=np.array([prompt.xy]),
@@ -87,6 +108,7 @@ class Sam:
                 masks, scores, _ = p.predict(**args, multimask_output=True)
                 return masks[np.argmax(scores)]
         except Exception:
+            logging.exception("Local SAM inference failed")
             reject("SAM failed. Check weights and device or import a PNG.", 503)
 
 

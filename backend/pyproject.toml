@@ -7,3 +7,15 @@ dependencies=["fastapi","uvicorn","python-multipart","opencv-python-headless","n
 dev=["httpx","pytest","ruff"]
 [tool.pytest.ini_options]
 pythonpath=["."]
+
+[project.optional-dependencies]
+sam = ["torch==2.14.1+cpu", "torchvision==0.29.1+cpu", "segment-anything==1.0"]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu" }]
+torchvision = [{ index = "pytorch-cpu" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true

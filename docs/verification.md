@@ -26,3 +26,11 @@ Known warnings include a Starlette test-client deprecation for httpx and Vite's 
 Manual review covered the synthetic canvas, handle transparency, initial layout, floor and object contact images. The synthetic source has no natural shadows. Camera alignment, edge halos, shadow cleanup, performance on real photos, model loading and physical display refresh rates need a separate check.
 
 Final run passed 5 pytest tests, 6 Vitest tests, 4 Playwright tests and the strict TypeScript production build. The generated schema matched a fresh OpenAPI export.
+
+## SAM ViT-B follow-up
+
+Installed the optional SAM group with `cd backend && uv sync --locked --extra sam`. The local CPU build uses torch 2.14.1+cpu, torchvision 0.29.1+cpu and segment-anything 1.0. The 375 MB checkpoint was fetched from Meta. SHA-256 matched `ec2df62732614e57411cdcf32a23ffdf28910380d03139ee0f4fcbe91eb8c912`. The installer is idempotent and the checkpoint is excluded from Git.
+
+`TEST_SAM=1 .venv/bin/pytest -qs tests/test_sam.py` passed both tests in 50.16 seconds including startup. On fixtures/pair.png the positive point at (280, 160) returned mug IoU 0.9950 and the box (202, 415, 685, 505) returned book IoU 0.9987. These compare the neural masks to the synthetic generator masks. The 135-trial study above used the original fixed segmentation and independent polygon labels. It has not been replaced by the inference test.
+
+After the earlier dev servers stopped mid-run, the fresh Playwright-managed run passed all five browser tests. Reproduce in frontend with `TEST_SAM=1 npm run e2e`. The SAM test used a fresh upload, confirmed automatic model selection and two uncached API responses, then prepared a two-body scene. The synthetic test does not establish accuracy on camera images. Six Vitest tests, six base backend tests and the production build passed. The optional inference test runs separately as shown above.
