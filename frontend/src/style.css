@@ -524,3 +524,78 @@ a {
 .brush-tools {
   grid-row: 2;
 }
+.pointBar {
+  gap: 5px;
+  margin-bottom: 14px;
+}
+.pointBar button,
+.regionChoices button {
+  padding: 8px 10px;
+  font-size: 13px;
+}
+.pointBar span {
+  margin: 0 auto 0 5px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.promptDot,
+.regionTag {
+  position: absolute;
+  pointer-events: none;
+  background: #005cea;
+  color: white;
+  box-shadow: 0 1px 4px #0006;
+  justify-content: center;
+  border: 2px solid white;
+  line-height: 1;
+  font-weight: 700;
+}
+.promptDot {
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  font-size: 16px;
+  transform: translate(-50%, -50%);
+}
+.promptDot.negative {
+  background: #c73326;
+}
+.regionTag {
+  font-size: 12px;
+  min-width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  background: #b74d00;
+}
+.regionTag.yes {
+  background: #2042b4;
+}
+.regionChoices {
+  margin: 18px 0 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.regionChoices p {
+  font-size: 13px;
+  margin: 7px 0;
+}
+.regionList {
+  max-height: 208px;
+  overflow: auto;
+}
+.regionList label {
+  display: flex;
+  gap: 8px;
+  cursor: pointer;
+  margin: 5px 0;
+  align-items: center;
+}
+.regionList input[type="checkbox"] {
+  padding: 0;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--blue);
+}
+.regionList small {
+  margin-left: auto;
+}

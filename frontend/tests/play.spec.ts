@@ -224,6 +224,27 @@ test("default SAM 2 Base Plus selects two objects on a fresh upload", async ({
     expect(res.status(), await res.text()).toBe(200);
     expect((await res.json()).cached).toBe(false);
     if (label === "Mug") {
+      const multi = page.waitForResponse(
+        (res) =>
+          res.url().endsWith("/masks?method=sam2") &&
+          res.request().postDataJSON().points?.length === 3,
+      );
+      await page.mouse.click(x(370.5), y(226.5));
+      await page.keyboard.down("Shift");
+      await page.mouse.click(x(400.5), y(460.5));
+      await page.keyboard.up("Shift");
+      const prediction = await multi;
+      expect(prediction.ok(), await prediction.text()).toBe(true);
+      expect(
+        prediction
+          .request()
+          .postDataJSON()
+          .points.map((p: { label: number }) => p.label),
+      ).toEqual([1, 1, 0]);
+      await page.screenshot({
+        path: "test-results/points.png",
+        fullPage: true,
+      });
       await page.getByRole("button", { name: "Mask", exact: true }).click();
       const refined = page.waitForResponse((r) =>
         r.url().endsWith("/masks?method=sam2"),
@@ -319,4 +340,70 @@ test("Tiny lazy selection and mask refinement", async ({ page }) => {
     sam2_tiny: false,
     sam2: false,
   });
+});
+
+test("multi-point editing, region review and compound preparation", async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  await page.goto("/");
+  await page.getByText("Paused").waitFor();
+  await page.getByText("New scene").click();
+  await page.locator("[name=source]").setInputFiles("../fixtures/pair.png");
+  await page
+    .locator("[name=background]")
+    .setInputFiles("../fixtures/empty.png");
+  await page.getByText("Preview photo").click();
+  await page.getByLabel("Segmentation method").selectOption("difference");
+  const c = page.locator(".preview canvas");
+  const r = (await c.boundingBox())!;
+  const click = (x: number, y: number) =>
+    c.click({ position: { x: (x * r.width) / 960, y: (y * r.height) / 600 } });
+  const accept = page.getByRole("button", { name: "Accept", exact: true });
+  await click(270, 170);
+  await click(370, 200);
+  await click(420, 450);
+  await expect(accept).toBeEnabled({ timeout: 15000 });
+  await expect(page.locator(".promptDot")).toHaveCount(3);
+  await expect(page.locator(".regionList input:checked")).toHaveCount(2);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator(".promptDot")).toHaveCount(2);
+  await expect(accept).toBeEnabled();
+  await page.getByText("Clear points").click();
+  await expect(page.locator(".promptDot")).toHaveCount(0);
+  await click(270, 170);
+  await page.getByRole("button", { name: /Exclude/ }).click();
+  await click(420, 450);
+  await expect(accept).toBeEnabled();
+  await expect(page.locator(".negative")).toHaveCount(1);
+  await page.getByText("Cancel").click();
+  await page.getByRole("button", { name: "Box", exact: true }).click();
+  await page.mouse.move(r.x + 20, r.y + 40);
+  await page.mouse.down();
+  await page.mouse.move(r.x + r.width * 0.85, r.y + r.height * 0.94, {
+    steps: 5,
+  });
+  await page.mouse.up();
+  const choices = page.locator(".regionList input");
+  await expect(choices).toHaveCount(2);
+  await expect(choices.nth(0)).toBeChecked();
+  await expect(choices.nth(1)).not.toBeChecked();
+  await page.screenshot({ path: "test-results/regions.png", fullPage: true });
+  await choices.first().uncheck();
+  await expect(accept).toBeDisabled();
+  await page.getByText("Keep all").click();
+  await page.getByLabel("Object name").fill("Joined");
+  await accept.click();
+  await page.getByText("Joined").waitFor();
+  const prepared = page.waitForResponse((res) =>
+    res.url().endsWith("/prepare"),
+  );
+  await page.getByText("Prepare scene").click();
+  const scene = await (await prepared).json();
+  expect(scene.objects).toHaveLength(1);
+  expect(scene.objects[0].extra_shapes).toHaveLength(1);
+  await page.getByText("Paused").waitFor();
+  await page.reload();
+  await page.getByText("Paused").waitFor();
+  await expect(page.locator(".row")).toHaveCount(1);
 });

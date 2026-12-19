@@ -218,3 +218,90 @@ def test_lazy_selection_and_mask_cache(client, monkeypatch):
         "sam2": False,
         "sam2_tiny": False,
     }
+
+
+def test_region_preferences_and_extraction(client, monkeypatch):
+    u = create(client)
+    raw = np.zeros((600, 960), np.uint8)
+    raw[10:70, 10:90] = 255
+    raw[25:35, 25:35] = 0
+    raw[110:131, 300:325] = 255
+    raw[1, 1] = 255
+    raw[230:232, 450:452] = 255
+    raw[300:305, 700:705] = np.eye(5, dtype=np.uint8) * 255
+    f = io.BytesIO()
+    Image.fromarray(raw).save(f, "PNG")
+    result = client.post(
+        u + "/masks/import", files={"mask": ("islands.png", f.getvalue())}
+    ).json()
+    assert len(result["regions"]) == 2
+    assert all(r["selected"] for r in result["regions"])
+    assert result["warnings"]
+    # An unmarked speck disappears, but an explicit point can retain a small patch.
+    monkeypatch.setattr(main.models["sam"], "predict", lambda src, prompt: raw > 0)
+    url = u + "/masks?method=sam"
+    multi = {
+        "type": "points",
+        "points": [
+            {"xy": [310, 115], "label": 1},
+            {"xy": [450, 230], "label": 1},
+            {"xy": [40, 40], "label": 0},
+        ],
+    }
+    proposal = client.post(url, json=multi).json()
+    assert [r["selected"] for r in proposal["regions"]] == [False, True, True]
+    assert client.post(url, json=multi).json()["cached"]
+    mask = np.asarray(
+        Image.open(io.BytesIO(client.get(proposal["preview_url"]).content))
+    )
+    assert mask[115, 310] and mask[230, 450] and not mask[40, 40]
+    box = client.post(url, json={"type": "box", "xyxy": [0, 0, 400, 300]}).json()
+    assert [r["selected"] for r in box["regions"]] == [True, False]
+    route = "/masks/" + box["mask_id"] + "/regions"
+    assert client.post(u + route, json={"ids": []}).status_code == 422
+    assert client.post(u + route, json={"ids": [0]}).status_code == 422
+    assert client.post(create(client) + route, json={"ids": [1]}).status_code == 422
+    both = client.post(u + route, json={"ids": [1, 2]}).json()
+    response = client.post(
+        u + "/prepare",
+        json={"objects": [{"mask_id": both["mask_id"], "label": "Joined"}]},
+    )
+    assert response.status_code == 200, response.text
+    obj = response.json()["objects"][0]
+    assert len(obj["extra_shapes"]) == 1
+    assert obj["crop"] == [10, 10, 315, 121]
+    expected = raw[10:131, 10:325]
+    sprite = np.array(Image.open(io.BytesIO(client.get(obj["sprite_url"]).content)))
+    assert np.array_equal(sprite[:, :, 3], expected)
+    assert client.get(u).json()["manifest"] == response.json()
+    for points in [
+        [],
+        [{"xy": [3, 4], "label": 0}],
+        [{"xy": [-1, 0]}],
+        [{"xy": [42, 21]}, {"xy": [2, 600]}],
+    ]:
+        assert (
+            client.post(url, json={"type": "points", "points": points}).status_code
+            == 422
+        )
+
+
+def test_multiple_point_arrays(monkeypatch):
+    class Predictor:
+        def set_image(self, img):
+            pass
+
+        def predict(self, point_coords, point_labels, multimask_output):
+            assert point_coords.tolist() == [[10, 10], [20, 20], [50, 15]]
+            assert point_labels.tolist() == [1, 1, 0]
+            assert not multimask_output
+            return np.ones((1, 60, 60)), np.ones(1), None
+
+    adapter = main.Sam()
+    monkeypatch.setattr(adapter, "load", lambda: Predictor())
+    monkeypatch.setattr(main.Sam, "_image_key", None)
+    prompt = main.Points(
+        type="points",
+        points=[{"xy": [10, 10]}, {"xy": [20, 20]}, {"xy": [50, 15], "label": 0}],
+    )
+    assert adapter.predict(Image.new("RGB", (60, 60)), prompt).all()

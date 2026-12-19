@@ -10,15 +10,29 @@ from typing import Literal
 
 import cv2
 import numpy as np
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .vision import reject
 
 
-class Click(BaseModel):
-    type: Literal["point"]
+class Mark(BaseModel):
     xy: tuple[int, int]
     label: Literal[0, 1] = 1
+
+
+class Click(Mark):
+    type: Literal["point"]
+
+
+class Points(BaseModel):
+    type: Literal["points"]
+    points: list[Mark] = Field(min_length=1, max_length=128)
+
+
+def marks(prompt):
+    if isinstance(prompt, Points):
+        return prompt.points
+    return [prompt] if isinstance(prompt, Click) else []
 
 
 class Box(BaseModel):
@@ -191,10 +205,13 @@ class Sam:
                     Sam._image_key = None
                     p.set_image(np.array(src))
                     Sam._image_key = key
-                if isinstance(prompt, Click):
+                clicks = marks(prompt)
+                if clicks:
                     args = dict(
-                        point_coords=np.array([prompt.xy]),
-                        point_labels=np.array([prompt.label]),
+                        point_coords=np.array([p.xy for p in clicks], dtype=np.float32),
+                        point_labels=np.array(
+                            [p.label for p in clicks], dtype=np.int32
+                        ),
                     )
                 elif isinstance(prompt, Box):
                     args = dict(box=np.array(prompt.xyxy))
@@ -205,9 +222,7 @@ class Sam:
                         mask_input=mask_logits(seed, self.second),
                         box=np.array([x, y, x + w, y + h]),
                     )
-                masks, scores, _ = p.predict(
-                    **args, multimask_output=isinstance(prompt, Click)
-                )
+                masks, scores, _ = p.predict(**args, multimask_output=len(clicks) == 1)
                 return masks[np.argmax(scores)].astype(bool, copy=False)
             except Exception:
                 logging.exception("Local inference failed")
@@ -238,11 +253,12 @@ class Difference:
         n, labels, stats, _ = cv2.connectedComponentsWithStats(a)
         if n < 2:
             reject("No difference found. Check the photos or import a mask.")
-        key = (
-            labels[prompt.xy[1], prompt.xy[0]]
-            if isinstance(prompt, Click)
-            else 1 + np.argmax(stats[1:, cv2.CC_STAT_AREA])
-        )
-        if not key:
-            reject("Click inside a changed region or draw a box.")
-        return labels == key
+        if isinstance(prompt, Box):
+            return a > 0
+        clicked = [(labels[p.xy[1], p.xy[0]], p.label) for p in marks(prompt)]
+        include = {i for i, label in clicked if label and i}
+        exclude = {i for i, label in clicked if not label}
+        keep = list(include - exclude)
+        if not keep:
+            reject("Include a changed region. Photo difference excludes whole regions.")
+        return np.isin(labels, keep)

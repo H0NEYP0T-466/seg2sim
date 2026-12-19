@@ -20,15 +20,30 @@ from .segment import (
     Health,
     MaskPrompt,
     ModelKey,
+    Points,
     Sam,
+    marks,
 )
-from .vision import decode, extract, reject
+from .vision import decode, extract, reject, split_regions
 
 root = Path(__file__).resolve().parents[2] / "data"
 app = FastAPI(title="Seg2Sim")
 
 
+class Region(BaseModel):
+    id: int
+    area: int
+    bounds: tuple[int, int, int, int]
+    selected: bool
+
+
+class RegionSelection(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=128)
+
+
 class Candidate(BaseModel):
+    regions: list[Region] = []
+    region_map_url: str | None = None
     mask_id: str
     preview_url: str
     cached: bool = False
@@ -56,6 +71,7 @@ class Object(Selection):
     centroid: Point
     pivot: Point
     shapes: dict[str, list[Point]]
+    extra_shapes: list[dict[str, list[Point]]] = []
     warnings: list[str]
 
 
@@ -146,21 +162,50 @@ def create(
     return s
 
 
-def candidate(sid, mask, seed=False):
+def store_mask(sid, mask):
     key = uid()
-    if not seed and cv2.connectedComponents(np.asarray(mask))[0] != 2:
-        reject(
-            "Disconnected regions. Select a tighter box or import one connected object."
-        )
     url = asset(sid, mask, key)
     (root / sid / (key + ".mask")).touch()
     return Candidate(mask_id=key, preview_url=url)
 
 
+def candidate(sid, mask, prompt=None):
+    positives = [p.xy for p in marks(prompt) if p.label]
+    labels, regions, removed = split_regions(
+        mask, positives, bool(positives) or isinstance(prompt, Box)
+    )
+    selected = [r["id"] for r in regions if r["selected"]]
+    result = store_mask(
+        sid, Image.fromarray(np.isin(labels, selected).astype(np.uint8) * 255)
+    )
+    if removed:
+        result.warnings.append(f"Removed {removed} specks or zero-area regions.")
+    if len(regions) > 1:
+        region_url = asset(sid, Image.fromarray(labels))
+        (root / sid / (result.mask_id + ".regions")).write_text(region_url)
+        result.region_map_url = region_url
+        result.regions = [Region(**r) for r in regions]
+    return result
+
+
+@app.post("/api/scenes/{sid}/masks/{mask_id}/regions")
+def choose_regions(sid: str, mask_id: str, selection: RegionSelection) -> Candidate:
+    path = folder(sid) / (mask_id + ".regions")
+    if not re.fullmatch("[a-f0-9]{32}", mask_id) or not path.is_file():
+        reject("Choose a multi-region mask belonging to this scene.")
+    labels = np.asarray(read(sid, path.read_text()))
+    last = int(labels.max())
+    if not all(1 <= i <= last for i in selection.ids):
+        reject("Choose a region shown in this preview.")
+    selected = np.isin(labels, selection.ids).astype(np.uint8) * 255
+    return store_mask(sid, Image.fromarray(selected))
+
+
 @app.post("/api/scenes/{sid}/masks/import")
 def upload(sid: str, mask: UploadFile, seed: bool = False) -> Candidate:
     s = get(sid)
-    return candidate(sid, decode(mask, (s.width, s.height), True), seed)
+    image = decode(mask, (s.width, s.height), True)
+    return store_mask(sid, image) if seed else candidate(sid, image)
 
 
 @app.post("/api/scenes/{sid}/prepare")
@@ -247,7 +292,7 @@ def health() -> ModelHealth:
 @app.post("/api/scenes/{sid}/masks")
 def predict(
     sid: str,
-    prompt: Click | Box | MaskPrompt,
+    prompt: Click | Points | Box | MaskPrompt,
     method: ModelKey | Literal["difference"] | None = None,
 ) -> Candidate:
     s = get(sid)
@@ -263,9 +308,11 @@ def predict(
             reject("Choose a mask from this scene.")
         seed = read(sid, mid)
         ok = True
-    elif isinstance(prompt, Click):
-        x, y = prompt.xy
-        ok = 0 <= x < s.width and 0 <= y < s.height
+    elif isinstance(prompt, (Points, Click)):
+        clicks = marks(prompt)
+        if not any(p.label for p in clicks):
+            reject("Add at least one include point.")
+        ok = all(0 <= p.xy[0] < s.width and 0 <= p.xy[1] < s.height for p in clicks)
     else:
         x, y, r, b = prompt.xyxy
         ok = 0 <= x < r <= s.width and 0 <= y < b <= s.height
@@ -283,7 +330,7 @@ def predict(
         size=src.size,
         prompt=prompt.model_dump(),
         model=model.info().model_dump(),
-        processing="binary-v3-threshold30-mask4-extent",
+        processing="binary-v4-regions",
     )
     key = sha256(json.dumps(meta, sort_keys=True).encode()).hexdigest()
     path = root / sid / (key + ".json")
@@ -298,7 +345,7 @@ def predict(
     )
     if not a.any():
         reject("Empty prediction. Try another prompt.")
-    result = candidate(sid, Image.fromarray(a.astype("uint8") * 255))
+    result = candidate(sid, Image.fromarray(a.astype("uint8") * 255), prompt)
     tmp = root / sid / uid()
     tmp.write_text(json.dumps(dict(**meta, candidate=result.model_dump())))
     tmp.replace(path)

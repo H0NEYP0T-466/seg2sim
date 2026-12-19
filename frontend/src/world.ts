@@ -15,14 +15,18 @@ export function parts(b: M.Body) {
 export function make(item: Item, mode: Mode, settings = defaults) {
   const [x, y] = item.centroid;
   let fallback = mode === "contour" && !!item.warnings.length;
-  function create(key: Mode) {
-    const vertices = item.shapes[key].map(([x, y]) => ({ x, y }));
+  const options = {
+    friction: settings.friction,
+    restitution: settings.restitution,
+  };
+  function polygon(shapes: Item["shapes"], key: Mode) {
+    const vertices = shapes[key].map(([x, y]) => ({ x, y }));
     const offset = Vertices.centre(vertices);
     const body = Bodies.fromVertices(
       x + offset.x,
       y + offset.y,
       [vertices],
-      { friction: settings.friction, restitution: settings.restitution },
+      { ...options },
       true,
       0,
       0,
@@ -36,6 +40,17 @@ export function make(item: Item, mode: Mode, settings = defaults) {
       Math.abs(body.area - Vertices.area(vertices, false)) > 0.01
     )
       throw Error("Invalid decomposition");
+    return body;
+  }
+  function create(key: Mode) {
+    const groups = [item.shapes, ...(item.extra_shapes ?? [])];
+    const bodies = groups.map((group) => polygon(group, key));
+    // Flatten convex children so compound contacts and hit tests preserve the gaps.
+    const body =
+      bodies.length === 1
+        ? bodies[0]
+        : Body.create({ ...options, parts: bodies.flatMap(parts) });
+    const offset = V.sub(body.position, { x, y });
     Body.setMass(body, settings.mass);
     return { item, body, offset, fallback };
   }

@@ -59,3 +59,20 @@ On the same synthetic fixture, original SAM 2 achieved 0.9934 point IoU on the m
 Backend tests passed eight base checks plus three real model cases. Reproduce with `TEST_SAM=1 .venv/bin/pytest -qs` from backend. The six frontend unit tests and the production build passed. The live API returned sam2_hiera_base_plus from /api/health with all three entries false in /api/models before inference.
 
 The targeted browser run used `TEST_SAM=1 npm run e2e -- --grep 'Base Plus|Tiny lazy'`. A fresh upload used Base Plus by default for point selection, mask refinement and box selection, then prepared two objects. In the shared session Tiny returned a painted preview but the PNG request exceeded the test's 100-second wait. The Tiny test passed on dedicated loopback services with OMP_NUM_THREADS=1. It verified painted and PNG prompts and confirmed SAM 1 became the sole active predictor after switching back. CPU latency can vary substantially under load.
+
+## Multiple points and disconnected regions
+
+Run these commands from the repository root. The browser run used the local Chromium executable shown below.
+
+```sh
+(cd backend && .venv/bin/pytest -q)
+(cd backend && TEST_SAM=1 .venv/bin/pytest -qs tests/test_sam.py)
+(cd frontend && npm test && npm run build)
+(cd frontend && TEST_SAM=1 CHROME="$HOME/.cache/ms-playwright/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell" npm run e2e)
+```
+
+The base run passed 10 tests and skipped three model cases. The model run passed five tests including two shared with the base run, for 13 distinct backend tests. All nine frontend unit tests, seven browser tests and the production build passed.
+
+On the synthetic pair.png fixture, a single prediction used Include points at (280, 160) and (370, 226) on the mug and an Exclude point at (400, 460) on the book. Mask IoU against Mug.png was 0.9842 for SAM 2 Base Plus, 0.9233 for SAM 2.1 Tiny and 0.9834 for SAM ViT-B. These values check the prompt path on one example. Extra clicks can change accuracy in either direction.
+
+The browser tests checked that the SAM request contained labels [1, 1, 0]. They also exercised Undo, Clear points, suggested box selection, Keep all and reopening a prepared object with two separate regions. Physics tests checked that either region could be picked and the gap stayed empty in box, hull and contour modes.

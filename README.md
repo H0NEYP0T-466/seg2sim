@@ -36,7 +36,7 @@ Space plays or pauses. G flips gravity, R resets and D toggles the actual collis
 ## Bring a photo
 
 1. Use New scene. Shoot an empty desk and then the objects on the same desk. Fix camera position, focus, exposure and lighting. Upload the shot with objects as source. JPEG and PNG are supported up to 16 MiB and 12 million pixels per file. Smaller images near 960 × 600 work best.
-2. For the model-free baseline, select Photo difference and click or draw a box. This baseline labels connected pixels with a maximum absolute RGB channel difference above 30. A box keeps the largest changed component inside it. Camera shake, matching colors and cast shadows can spoil the result. Retry with a tighter box or import a full-resolution black and white PNG for each object. Match dimensions after EXIF rotation. Use white foreground, black background, no antialiasing. A disconnected mask must be corrected before import.
+2. For the model-free baseline, select Photo difference and click or draw a box. This baseline labels connected pixels with a maximum absolute RGB channel difference above 30. A box initially selects the largest changed region. With photo difference, Include and Exclude operate on entire connected regions. Camera shake, matching colors and cast shadows can spoil the result. Retry with a tighter box or import a full-resolution black and white PNG for each object. Match dimensions after EXIF rotation. Use white foreground, black background, no antialiasing.
 3. Name and accept each proposal. Remove unwanted masks before preparing. If masks overlap the API refuses preparation and the editor keeps your selections. Saved scenes retain the latest prepared objects. Draft edits are local to the editor.
 4. Single photo mode needs SAM or PNG masks. The backend dilates the union by two pixels and applies Telea inpainting once with radius 3 to the original image. Move objects to inspect repairs. Inpainting invents texture and may leave shadows. For a clean reference, prefer the empty plate.
 
@@ -58,10 +58,26 @@ The downloader verifies SHA-256 before installing any file under backend/weights
 
 Open New scene, upload a photo and pick a model in the editor. A fresh API process starts with neither predictor loaded. Original SAM 2 Base Plus loads on its first uncached prompt or explicit selection. Switching the selector calls POST /api/models/{model}/load. Selecting a different predictor releases the previous predictor and its image embedding. The next prompt encodes the current photo and further prompts reuse those features. The demo scene opens from saved masks. No inference is needed for playback.
 
-* **Point** — Click inside an object. The highest scoring proposal is shown.
+* **Point** — Click to add one or more Include points for the same object. Choose Exclude or Shift-click on unwanted areas. Undo removes the last click, and Clear points starts again. You can keep clicking during inference. The next request sends the latest complete point set. Accept starts a new object.
 * **Box** — Drag a rectangle around the full object. A click alone cannot start a box prediction.
 * **Mask** — Paint a rough silhouette, adjust brush size, erase mistakes and choose Refine mask. Alternatively upload a black and white PNG in Mask mode or use Refine preview on an existing proposal. The server converts the full-image seed into 256 × 256 logits (±4), with padding for SAM and square resizing for SAM 2. It passes the seed's enclosing rectangle together with the dense mask prompt. A binary seed alone gave empty SAM 1 predictions on both fixture objects. Check the result before accepting. These synthetic logits approximate a previous model output.
-* For direct PNG import without inference use Point or Box mode. Photo difference supports point and box only. Disconnected final regions require another prompt or a corrected mask.
+* For direct PNG import without inference use Point or Box mode. Photo difference supports point and box only.
+
+### Review separate regions
+
+When a mask has multiple meaningful regions, the editor numbers them by area. Blue marks the parts to keep and orange marks the others. In **Keep regions**, toggle individual checkboxes, use **Keep all** or restore **Suggested**. Press **Accept** to make the selected pieces one object. If the pieces are independent objects, accept one at a time in separate selections.
+
+* Point prompts favor all regions containing Include points. A box or unmatched point defaults to the largest valid region. Imported PNGs and mask refinement start with all surviving regions checked.
+* The API removes disconnected specks below the larger of 8 pixels and 0.1% of the largest region. It preserves the largest region and directly marked smaller regions if they have collision area. Isolated pixels and zero-area lines cannot form polygons. The API accepts up to 128 points or substantial regions per object.
+* Each retained region gets separate box, hull and contour geometry relative to one combined foreground centroid. They share one rigid body, so dragging one part moves the others. Each collision approximation can still fill concavities or holes inside a part.
+
+The API accepts the original single point format and a multi-point request such as
+
+```json
+{"type":"points","points":[{"xy":[280,160],"label":1},{"xy":[370,226],"label":1},{"xy":[400,460],"label":0}]}
+```
+
+A candidate's mask ID refers to the suggested selection. To override it, POST `{"ids":[1,2]}` to `/api/scenes/{sid}/masks/{mask_id}/regions`. Use the returned mask ID for preparation or further refinement. The original candidate stays available.
 
 GET /api/models reports the active predictor. GET /api/health describes the default selection. If Base Plus is absent, the app tries Tiny and then ViT-B. Without a model, use photo difference on aligned pairs or import a mask. POST /api/scenes/{sid}/masks accepts an optional method. Omit it for the default.
 

@@ -26,3 +26,10 @@ Only if reinstalling the SAM dependencies and weights
 cd ~/Projects/FAST_API/seg2sim/backend
 SAM2_BUILD_CUDA=0 uv sync --locked --extra sam2
 .venv/bin/python download_sam.py all
+
+Point tool
+Click several times to include parts of one object.
+Shift-click or choose Exclude to remove unwanted areas.
+Undo reverses one click. Clear points starts over.
+When numbered regions appear, check the pieces you want or choose Keep all.
+Accept joins the selected pieces into one object and starts a new point set.

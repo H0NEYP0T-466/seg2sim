@@ -55,6 +55,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/scenes/{sid}/masks/{mask_id}/regions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Choose Regions */
+        post: operations["choose_regions_api_scenes__sid__masks__mask_id__regions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/scenes/{sid}/masks/import": {
         parameters: {
             query?: never;
@@ -201,6 +218,13 @@ export interface components {
         };
         /** Candidate */
         Candidate: {
+            /**
+             * Regions
+             * @default []
+             */
+            regions: components["schemas"]["Region"][];
+            /** Region Map Url */
+            region_map_url?: string | null;
             /** Mask Id */
             mask_id: string;
             /** Preview Url */
@@ -218,11 +242,6 @@ export interface components {
         };
         /** Click */
         Click: {
-            /**
-             * Type
-             * @constant
-             */
-            type: "point";
             /** Xy */
             xy: [
                 number,
@@ -234,6 +253,11 @@ export interface components {
              * @enum {integer}
              */
             label: 0 | 1;
+            /**
+             * Type
+             * @constant
+             */
+            type: "point";
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -270,6 +294,20 @@ export interface components {
             background_url: string;
             /** Objects */
             objects: components["schemas"]["Object"][];
+        };
+        /** Mark */
+        Mark: {
+            /** Xy */
+            xy: [
+                number,
+                number
+            ];
+            /**
+             * Label
+             * @default 1
+             * @enum {integer}
+             */
+            label: 0 | 1;
         };
         /** MaskPrompt */
         MaskPrompt: {
@@ -338,8 +376,49 @@ export interface components {
                     number
                 ][];
             };
+            /**
+             * Extra Shapes
+             * @default []
+             */
+            extra_shapes: {
+                [key: string]: [
+                    number,
+                    number
+                ][];
+            }[];
             /** Warnings */
             warnings: string[];
+        };
+        /** Points */
+        Points: {
+            /**
+             * Type
+             * @constant
+             */
+            type: "points";
+            /** Points */
+            points: components["schemas"]["Mark"][];
+        };
+        /** Region */
+        Region: {
+            /** Id */
+            id: number;
+            /** Area */
+            area: number;
+            /** Bounds */
+            bounds: [
+                number,
+                number,
+                number,
+                number
+            ];
+            /** Selected */
+            selected: boolean;
+        };
+        /** RegionSelection */
+        RegionSelection: {
+            /** Ids */
+            ids: number[];
         };
         /** Request */
         Request: {
@@ -480,6 +559,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Scene"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    choose_regions_api_scenes__sid__masks__mask_id__regions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sid: string;
+                mask_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegionSelection"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Candidate"];
                 };
             };
             /** @description Validation Error */
@@ -651,7 +766,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Click"] | components["schemas"]["Box"] | components["schemas"]["MaskPrompt"];
+                "application/json": components["schemas"]["Click"] | components["schemas"]["Points"] | components["schemas"]["Box"] | components["schemas"]["MaskPrompt"];
             };
         };
         responses: {

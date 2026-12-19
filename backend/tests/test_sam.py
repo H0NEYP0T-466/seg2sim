@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from app.segment import Box, Click, MaskPrompt, Sam, mask_logits
+from app.segment import Box, Click, Mark, MaskPrompt, Points, Sam, mask_logits
 
 
 def test_default_checkpoint(monkeypatch):
@@ -28,6 +28,17 @@ def test_real_prompts(key):
     src = Image.open(fixture / "pair.png").convert("RGB")
     for name, prompt in [
         ("Mug", Click(type="point", xy=(280, 160))),
+        (
+            "Mug",
+            Points(
+                type="points",
+                points=[
+                    Mark(xy=(280, 160)),
+                    Mark(xy=(370, 226)),
+                    Mark(xy=(400, 460), label=0),
+                ],
+            ),
+        ),
         ("Mug", MaskPrompt(type="mask", mask_id="fixture")),
         ("Book", Box(type="box", xyxy=(202, 415, 685, 505))),
     ]:

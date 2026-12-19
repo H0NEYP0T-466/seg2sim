@@ -91,3 +91,52 @@ test("long pauses do not change velocity on reversal", () => {
   w.reverse();
   expect(b.velocity).toEqual(velocity);
 });
+
+test.each(["box", "hull", "contour"] as const)(
+  "two islands form one aligned %s body",
+  (mode) => {
+    const island = (x: number, size: number) => {
+      const p: [number, number][] = [
+        [x, 0],
+        [x + size, 0],
+        [x + size, size],
+        [x, size],
+      ];
+      return { box: p, hull: p, contour: p };
+    };
+    const obj = {
+      ...scene.objects[0],
+      shapes: island(-60, 20),
+      extra_shapes: [island(12, 40)],
+    };
+    const w = new World({ ...scene, objects: [obj] }, mode);
+    const actor = w.actors[0],
+      b = actor.body;
+    expect(parts(b)).toHaveLength(2);
+    const [x, y] = obj.centroid;
+    expect(w.grab({ x: x - 50, y: y + 10 })).toBe(true);
+    w.release();
+    expect(w.grab({ x, y: y + 10 })).toBe(false);
+    expect(w.grab({ x: x + 30, y: y + 10 })).toBe(true);
+    w.release();
+    for (const t of [0, 0.81, Math.PI / 2]) {
+      M.Body.setAngle(b, t);
+      for (const shape of [obj.shapes, ...obj.extra_shapes]) {
+        for (const [u, v] of shape[mode]) {
+          const expected = M.Vector.add(
+            center(actor),
+            M.Vector.rotate({ x: u, y: v }, t),
+          );
+          expect(
+            parts(b)
+              .flatMap((p) => p.vertices)
+              .some(
+                (pt) => M.Vector.magnitude(M.Vector.sub(pt, expected)) < 0.0001,
+              ),
+          ).toBe(true);
+        }
+      }
+    }
+    w.dispose();
+  },
+);
