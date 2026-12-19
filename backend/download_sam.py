@@ -7,9 +7,7 @@ import tempfile
 from pathlib import Path
 from urllib.request import urlopen
 
-from app.segment import DEFAULT_WEIGHTS, SAM2_SHA256, SAM2_WEIGHTS, SAM_SHA256
-
-URL = "https://dl.fbaipublicfiles.com/segment_anything/sam_vit_b_01ec64.pth"
+from app.segment import CHECKPOINTS
 
 
 def verify(path: Path, expected: str) -> bool:
@@ -36,14 +34,17 @@ def install(target, expected, url):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "model", choices=["sam", "sam2", "both"], nargs="?", default="sam"
+        "model", choices=[*CHECKPOINTS, "both", "all"], nargs="?", default="sam2"
     )
-    model = parser.parse_args().model
-    if model != "sam2":
-        install(DEFAULT_WEIGHTS, SAM_SHA256, URL)
-    if model != "sam":
-        install(
-            SAM2_WEIGHTS,
-            SAM2_SHA256,
-            "https://huggingface.co/facebook/sam2.1-hiera-tiny/resolve/main/sam2.1_hiera_tiny.pt",
-        )
+    choice = parser.parse_args().model
+    # Keep the original two-model installer command working.
+    keys = (
+        list(CHECKPOINTS)
+        if choice == "all"
+        else ["sam", "sam2_tiny"]
+        if choice == "both"
+        else [choice]
+    )
+    for key in keys:
+        checkpoint = CHECKPOINTS[key]
+        install(checkpoint.path, checkpoint.digest, checkpoint.url)

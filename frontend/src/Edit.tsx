@@ -80,10 +80,13 @@ export function Edit({ s, open }: { s: Scene; open: Open }) {
     [error, fail] = useState(""),
     [busy, wait] = useState(false),
     [eps, tolerance] = useState((s.manifest?.epsilon_ratio ?? 0.01) * 100);
-  const [health, setHealth] = useState<components["schemas"]["Health"]>();
+  const [health, setHealth] = useState<components["schemas"]["ModelHealth"]>();
   const [chosen, choose] = useState<string>();
   const method =
-    chosen ?? (health?.available || s.mode === "single" ? "sam" : "difference");
+    chosen ??
+    (health && !health.available && s.mode === "pair"
+      ? "difference"
+      : (health?.method ?? "sam2"));
   useEffect(() => {
     const control = new AbortController();
     fetch("/api/health", { signal: control.signal })
@@ -311,17 +314,19 @@ export function Edit({ s, open }: { s: Scene; open: Open }) {
             {s.mode === "pair" && (
               <option value="difference">Photo difference</option>
             )}
-            <option value="sam">
-              Local SAM
-              {health?.available
-                ? " · " + health.model + " · " + health.device
-                : ""}
-            </option>
-            <option value="sam2">SAM 2.1 · Hiera Tiny</option>
+            <option value="sam2">SAM 2 · Base Plus</option>
+            <option value="sam2_tiny">SAM 2.1 · Hiera Tiny</option>
+            <option value="sam">SAM 1 · ViT-B</option>
           </select>
           {loading && (
             <p role="status">
-              Loading {method === "sam2" ? "SAM 2.1" : "SAM"}…
+              Loading{" "}
+              {method === "sam2"
+                ? "SAM 2 Base Plus"
+                : method === "sam2_tiny"
+                  ? "SAM 2.1 Tiny"
+                  : "SAM 1"}
+              …
             </p>
           )}
           <label>
@@ -341,7 +346,7 @@ export function Edit({ s, open }: { s: Scene; open: Open }) {
               }}
             />
           </label>
-          {method === "sam" && health && !health.available && (
+          {method !== "difference" && health && !health.available && (
             <p>Local SAM unavailable. Check the weights or import a PNG.</p>
           )}
           {busy && (

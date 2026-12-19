@@ -281,6 +281,27 @@ export interface components {
             /** Mask Id */
             mask_id: string;
         };
+        /** ModelHealth */
+        ModelHealth: {
+            /**
+             * Status
+             * @default ok
+             */
+            status: string;
+            /** Available */
+            available: boolean;
+            /** Model */
+            model: string;
+            /** Checkpoint */
+            checkpoint: string;
+            /** Device */
+            device: string;
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "sam2" | "sam2_tiny" | "sam";
+        };
         /** Object */
         Object: {
             /** Mask Id */
@@ -571,7 +592,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                model: "sam" | "sam2";
+                model: "sam2" | "sam2_tiny" | "sam";
             };
             cookie?: never;
         };
@@ -612,7 +633,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Health"];
+                    "application/json": components["schemas"]["ModelHealth"];
                 };
             };
         };
@@ -620,7 +641,7 @@ export interface operations {
     predict_api_scenes__sid__masks_post: {
         parameters: {
             query?: {
-                method?: "sam" | "sam2" | "difference";
+                method?: ("sam2" | "sam2_tiny" | "sam") | "difference" | null;
             };
             header?: never;
             path: {

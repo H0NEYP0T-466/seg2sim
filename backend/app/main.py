@@ -12,7 +12,16 @@ from fastapi.responses import FileResponse
 from PIL import Image
 from pydantic import BaseModel, Field
 
-from .segment import Box, Click, Difference, Health, MaskPrompt, Sam
+from .segment import (
+    CHECKPOINTS,
+    Box,
+    Click,
+    Difference,
+    Health,
+    MaskPrompt,
+    ModelKey,
+    Sam,
+)
 from .vision import decode, extract, reject
 
 root = Path(__file__).resolve().parents[2] / "data"
@@ -199,9 +208,18 @@ def prepare(sid: str, req: Request) -> Manifest:
     return s.manifest
 
 
-sam = Sam()
-sam2 = Sam(second=True)
-models = {"sam": sam, "sam2": sam2}
+models = {key: Sam(key) for key in CHECKPOINTS}
+
+
+def default_model() -> ModelKey:
+    # Availability checks never construct a predictor.
+    return next(
+        (key for key, adapter in models.items() if adapter.info().available), "sam2"
+    )
+
+
+class ModelHealth(Health):
+    method: ModelKey
 
 
 @app.get("/api/models")
@@ -214,22 +232,23 @@ def status() -> dict[str, bool]:
 
 
 @app.post("/api/models/{model}/load")
-def load(model: Literal["sam", "sam2"]) -> Health:
+def load(model: ModelKey) -> Health:
     selected = models[model]
     selected.load()
     return selected.info()
 
 
 @app.get("/api/health")
-def health() -> Health:
-    return sam.info()
+def health() -> ModelHealth:
+    key = default_model()
+    return ModelHealth(**models[key].info().model_dump(), method=key)
 
 
 @app.post("/api/scenes/{sid}/masks")
 def predict(
     sid: str,
     prompt: Click | Box | MaskPrompt,
-    method: Literal["sam", "sam2", "difference"] = "sam",
+    method: ModelKey | Literal["difference"] | None = None,
 ) -> Candidate:
     s = get(sid)
     seed = None
@@ -252,11 +271,12 @@ def predict(
         ok = 0 <= x < r <= s.width and 0 <= y < b <= s.height
     if not ok:
         reject("Select a point or box inside the image.")
-    model = sam2 if method == "sam2" else sam
     if method == "difference":
         if not s.empty_url:
             reject("Difference needs an empty background.")
         model = Difference(read(sid, s.empty_url))
+    else:
+        model = models[method or default_model()]
     src = read(sid, s.preview_url)
     meta = dict(
         image=sha256(src.tobytes()).hexdigest(),

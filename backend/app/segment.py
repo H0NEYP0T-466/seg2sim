@@ -1,6 +1,7 @@
 import logging
 import os
 import threading
+from dataclasses import dataclass
 from functools import lru_cache
 from hashlib import file_digest, sha256
 from importlib.util import find_spec
@@ -44,8 +45,36 @@ DEFAULT_WEIGHTS = (
 SAM_SHA256 = "ec2df62732614e57411cdcf32a23ffdf28910380d03139ee0f4fcbe91eb8c912"
 
 
-SAM2_WEIGHTS = DEFAULT_WEIGHTS.parent / "sam2.1_hiera_tiny.pt"
-SAM2_SHA256 = "7402e0d864fa82708a20fbd15bc84245c2f26dff0eb43a4b5b93452deb34be69"
+ModelKey = Literal["sam2", "sam2_tiny", "sam"]
+
+
+@dataclass(frozen=True)
+class Checkpoint:
+    path: Path
+    digest: str
+    url: str
+    config: str | None = None
+
+
+CHECKPOINTS: dict[ModelKey, Checkpoint] = {
+    "sam2": Checkpoint(
+        DEFAULT_WEIGHTS.parent / "sam2_hiera_base_plus.pt",
+        "d0bb7f236400a49669ffdd1be617959a8b1d1065081789d7bbff88eded3a8071",
+        "https://dl.fbaipublicfiles.com/segment_anything_2/072824/sam2_hiera_base_plus.pt",
+        "configs/sam2/sam2_hiera_b+.yaml",
+    ),
+    "sam2_tiny": Checkpoint(
+        DEFAULT_WEIGHTS.parent / "sam2.1_hiera_tiny.pt",
+        "7402e0d864fa82708a20fbd15bc84245c2f26dff0eb43a4b5b93452deb34be69",
+        "https://huggingface.co/facebook/sam2.1-hiera-tiny/resolve/main/sam2.1_hiera_tiny.pt",
+        "configs/sam2.1/sam2.1_hiera_t.yaml",
+    ),
+    "sam": Checkpoint(
+        DEFAULT_WEIGHTS,
+        SAM_SHA256,
+        "https://dl.fbaipublicfiles.com/segment_anything/sam_vit_b_01ec64.pth",
+    ),
+}
 
 
 def mask_logits(seed, sam2):
@@ -72,24 +101,24 @@ class Sam:
     _predictor = None
     _image_key = None
 
-    def __init__(self, second=False):
-        self.second = second
-        self.kind = os.getenv("SAM_MODEL", "vit_b")
-        configured = os.getenv("SAM_CHECKPOINT")
-        self.path = (
-            Path(configured).expanduser()
-            if configured
-            else (DEFAULT_WEIGHTS if self.kind == "vit_b" else Path())
-        )
-        if second:
-            self.kind = "sam2.1_hiera_tiny"
-            self.path = SAM2_WEIGHTS
+    def __init__(self, key: ModelKey = "sam"):
+        self.checkpoint = CHECKPOINTS[key]
+        self.path = self.checkpoint.path
+        self.kind = self.path.stem
+        self.second = self.checkpoint.config is not None
+        if key == "sam":
+            self.kind = os.getenv("SAM_MODEL", "vit_b")
+            configured = os.getenv("SAM_CHECKPOINT")
+            if configured:
+                self.path = Path(configured).expanduser()
+            elif self.kind != "vit_b":
+                self.path = Path()
         self.device = os.getenv("SAM_DEVICE", "cpu")
 
     def info(self):
         return self._info(self.path.stat().st_mtime_ns if self.path.is_file() else None)
 
-    @lru_cache(maxsize=2)
+    @lru_cache(maxsize=3)
     def _info(self, modified):
         available = self.path.is_file() and all(
             find_spec(p)
@@ -103,10 +132,10 @@ class Sam:
         if available:
             with self.path.open("rb") as f:
                 checkpoint = file_digest(f, "sha256").hexdigest()
-            expected = {DEFAULT_WEIGHTS: SAM_SHA256, SAM2_WEIGHTS: SAM2_SHA256}.get(
-                self.path
-            )
-            if expected and checkpoint != expected:
+            if (
+                self.path == self.checkpoint.path
+                and checkpoint != self.checkpoint.digest
+            ):
                 available = False
         return Health(
             available=available,
@@ -121,7 +150,7 @@ class Sam:
             from sam2.sam2_image_predictor import SAM2ImagePredictor
 
             model = build_sam2(
-                "configs/sam2.1/sam2.1_hiera_t.yaml", str(self.path), device=self.device
+                self.checkpoint.config, str(self.path), device=self.device
             )
             return SAM2ImagePredictor(model)
         from segment_anything import SamPredictor, sam_model_registry

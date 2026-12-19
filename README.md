@@ -42,28 +42,38 @@ Space plays or pauses. G flips gravity, R resets and D toggles the actual collis
 
 ## Optional segmentation
 
-The model selector supports [SAM ViT-B](https://github.com/facebookresearch/segment-anything#model-checkpoints) and [SAM 2.1 Hiera Tiny](https://github.com/facebookresearch/sam2#model-description). Tiny is the smallest 2.1 model and suits CPU-only image work. Both run locally. The sam2 extra includes the first SAM and installs the pinned upstream Meta source with its CPU dependencies. The optional CUDA extension is disabled. With Python 3.12 on Linux run from the project root
+The default for new selections is the original [SAM 2 Hiera Base Plus](https://huggingface.co/facebook/sam2-hiera-base-plus). The model selector also offers [SAM 2.1 Hiera Tiny](https://huggingface.co/facebook/sam2.1-hiera-tiny) and [SAM ViT-B](https://github.com/facebookresearch/segment-anything#model-checkpoints). All three run locally. The sam2 extra includes the first SAM and installs the pinned upstream Meta source with its CPU dependencies. The optional CUDA extension is disabled. With Python 3.12 on Linux run from the project root
 
 ```sh
 cd backend
 SAM2_BUILD_CUDA=0 uv sync --locked --extra sam2
-.venv/bin/python download_sam.py both
+.venv/bin/python download_sam.py all
 TEST_SAM=1 .venv/bin/pytest tests/test_sam.py -qs
 .venv/bin/uvicorn app.main:app
 ```
 
-The downloader verifies SHA-256 before installing either file under backend/weights. It checks existing files in place. Use the same extra on future syncs to retain both models. For ViT-B alone use `--extra sam` and `download_sam.py sam`. Keep custom SAM checkpoints trusted. The checkpoint and device overrides are in .env.example. The device setting applies to both models.
+The downloader verifies SHA-256 before installing any file under backend/weights. It checks existing files in place. Use the same extra on future syncs to retain both models. To fetch only the original Base Plus checkpoint run `.venv/bin/python download_sam.py sam2`. Use `sam2_tiny` for Tiny. The legacy `both` option still installs Tiny and ViT-B. For ViT-B alone use `--extra sam` and `download_sam.py sam`. Keep custom SAM checkpoints trusted. The checkpoint and device overrides are in .env.example. The device setting applies to both models.
 
 ### Selection tools
 
-Open New scene, upload a photo and pick a model in the editor. A fresh API process starts with neither predictor loaded. Selecting SAM 2.1 calls POST /api/models/sam2/load. The default SAM loads on its first uncached prompt or explicit selection. Switching model generations releases the previous predictor and its image embedding. The next prompt encodes the current photo and further prompts reuse those features. The demo scene opens from saved masks. No inference is needed for playback.
+Open New scene, upload a photo and pick a model in the editor. A fresh API process starts with neither predictor loaded. Original SAM 2 Base Plus loads on its first uncached prompt or explicit selection. Switching the selector calls POST /api/models/{model}/load. Selecting a different predictor releases the previous predictor and its image embedding. The next prompt encodes the current photo and further prompts reuse those features. The demo scene opens from saved masks. No inference is needed for playback.
 
 * **Point** — Click inside an object. The highest scoring proposal is shown.
 * **Box** — Drag a rectangle around the full object. A click alone cannot start a box prediction.
 * **Mask** — Paint a rough silhouette, adjust brush size, erase mistakes and choose Refine mask. Alternatively upload a black and white PNG in Mask mode or use Refine preview on an existing proposal. The server converts the full-image seed into 256 × 256 logits (±4), with padding for SAM and square resizing for SAM 2. It passes the seed's enclosing rectangle together with the dense mask prompt. A binary seed alone gave empty SAM 1 predictions on both fixture objects. Check the result before accepting. These synthetic logits approximate a previous model output.
 * For direct PNG import without inference use Point or Box mode. Photo difference supports point and box only. Disconnected final regions require another prompt or a corrected mask.
 
-GET /api/models reports the active predictor. GET /api/health describes the original SAM configuration. POST /api/scenes/{sid}/masks accepts method=sam, sam2 or difference. For a mask prompt pass `{"type":"mask","mask_id":"…"}` with a candidate from the same scene, including drafts uploaded via /masks/import?seed=true. Model, checkpoint and prompt are included in cache keys. See http://127.0.0.1:8000/docs. To refresh the generated client schema run `cd frontend && npm run types` with the API running.
+GET /api/models reports the active predictor. GET /api/health describes the default selection. If Base Plus is absent, the app tries Tiny and then ViT-B. Without a model, use photo difference on aligned pairs or import a mask. POST /api/scenes/{sid}/masks accepts an optional method. Omit it for the default.
+
+| Method | Model | Local checkpoint |
+|---|---|---|
+| `sam2` | Original SAM 2 Hiera Base Plus | `sam2_hiera_base_plus.pt` |
+| `sam2_tiny` | SAM 2.1 Hiera Tiny | `sam2.1_hiera_tiny.pt` |
+| `sam` | SAM 1 ViT-B | `sam_vit_b_01ec64.pth` |
+| `difference` | Photo difference | None |
+
+Clients that previously used `method=sam2` for Tiny should now request `method=sam2_tiny`. Existing prepared scenes keep their saved masks.
+For a mask prompt pass `{"type":"mask","mask_id":"…"}` with a candidate from the same scene, including drafts uploaded via /masks/import?seed=true. Model, checkpoint and prompt are included in cache keys. See http://127.0.0.1:8000/docs. To refresh the generated client schema run `cd frontend && npm run types` with the API running.
 
 ## Verify
 

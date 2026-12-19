@@ -20,10 +20,10 @@ def test_default_checkpoint(monkeypatch):
 @pytest.mark.skipif(
     os.getenv("TEST_SAM") != "1", reason="Set TEST_SAM=1 with SAM weights installed"
 )
-@pytest.mark.parametrize("second", [False, True])
-def test_real_prompts(second):
+@pytest.mark.parametrize("key", ["sam2", "sam2_tiny", "sam"])
+def test_real_prompts(key):
     fixture = Path(__file__).resolve().parents[2] / "fixtures"
-    sam = Sam(second=second)
+    sam = Sam(key)
     assert sam.info().available
     src = Image.open(fixture / "pair.png").convert("RGB")
     for name, prompt in [

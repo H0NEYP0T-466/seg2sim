@@ -61,9 +61,9 @@ def test_masks(client, monkeypatch):
     c = client
     u = create(c)
     monkeypatch.setattr(
-        main.sam,
+        main.Sam,
         "info",
-        lambda: main.Health(
+        lambda self: main.Health(
             available=False, model="test", checkpoint="none", device="cpu"
         ),
     )
@@ -183,13 +183,18 @@ def test_lazy_selection_and_mask_cache(client, monkeypatch):
             available=True, model=self.kind, checkpoint="test", device="cpu"
         ),
     )
-    assert client.get("/api/models").json() == {"sam": False, "sam2": False}
+    assert client.get("/api/models").json() == {
+        "sam": False,
+        "sam2": False,
+        "sam2_tiny": False,
+    }
     u = create(client)
     mug = select(client, u, "Mug")
+    assert client.get("/api/health").json()["method"] == "sam2"
     assert not built
     for _ in range(2):
         assert client.post("/api/models/sam2/load").status_code == 200
-    assert built == ["sam2.1_hiera_tiny"]
+    assert built == ["sam2_hiera_base_plus"]
     prompt = {"type": "mask", "mask_id": mug["mask_id"]}
     assert client.post(u + "/masks?method=difference", json=prompt).status_code == 422
     assert (
@@ -199,6 +204,17 @@ def test_lazy_selection_and_mask_cache(client, monkeypatch):
     url = u + "/masks?method=sam2"
     assert not client.post(url, json=prompt).json()["cached"]
     assert client.post(url, json=prompt).json()["cached"]
+    assert client.post(u + "/masks", json=prompt).json()["cached"]
+    assert not client.post(u + "/masks?method=sam2_tiny", json=prompt).json()["cached"]
+    assert client.get("/api/models").json() == {
+        "sam": False,
+        "sam2": False,
+        "sam2_tiny": True,
+    }
     assert not client.post(u + "/masks?method=sam", json=prompt).json()["cached"]
-    assert built == ["sam2.1_hiera_tiny", "vit_b"]
-    assert client.get("/api/models").json() == {"sam": True, "sam2": False}
+    assert built == ["sam2_hiera_base_plus", "sam2.1_hiera_tiny", "vit_b"]
+    assert client.get("/api/models").json() == {
+        "sam": True,
+        "sam2": False,
+        "sam2_tiny": False,
+    }

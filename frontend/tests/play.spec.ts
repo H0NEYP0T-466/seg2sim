@@ -183,8 +183,13 @@ test("capture first mug and book contact", async ({ page }) => {
   }
 });
 
-test("real SAM selects two objects on a fresh upload", async ({ page }) => {
-  test.skip(process.env.TEST_SAM !== "1", "Requires local ViT-B weights");
+test("default SAM 2 Base Plus selects two objects on a fresh upload", async ({
+  page,
+}) => {
+  test.skip(
+    process.env.TEST_SAM !== "1",
+    "Requires original SAM 2 Base Plus weights",
+  );
   test.setTimeout(240000);
   await page.goto("/");
   await page.getByText("Paused").waitFor();
@@ -194,14 +199,14 @@ test("real SAM selects two objects on a fresh upload", async ({ page }) => {
     .locator("[name=background]")
     .setInputFiles("../fixtures/empty.png");
   await page.getByText("Preview photo").click();
-  await expect(page.getByLabel("Segmentation method")).toHaveValue("sam", {
+  await expect(page.getByLabel("Segmentation method")).toHaveValue("sam2", {
     timeout: 15000,
   });
   const c = page.locator("canvas");
   const r = (await c.boundingBox())!;
   for (const label of ["Mug", "Book"]) {
     const response = page.waitForResponse(
-      (res) => res.url().includes("/masks?method=sam"),
+      (res) => res.url().endsWith("/masks?method=sam2"),
       { timeout: 160000 },
     );
     const x = (u: number) => r.x + (r.width * u) / 960;
@@ -218,16 +223,35 @@ test("real SAM selects two objects on a fresh upload", async ({ page }) => {
     const res = await response;
     expect(res.status(), await res.text()).toBe(200);
     expect((await res.json()).cached).toBe(false);
+    if (label === "Mug") {
+      await page.getByRole("button", { name: "Mask", exact: true }).click();
+      const refined = page.waitForResponse((r) =>
+        r.url().endsWith("/masks?method=sam2"),
+      );
+      await page.getByText("Refine preview").click();
+      const answer = await refined;
+      expect(answer.status(), await answer.text()).toBe(200);
+      expect(answer.request().postDataJSON().type).toBe("mask");
+      await page.getByRole("button", { name: "Point", exact: true }).click();
+    }
     await page.getByLabel("Object name").fill(label);
     await page.getByText("Accept", { exact: true }).click();
   }
   await page.getByText("Prepare scene").click();
   await expect(page.getByText("Paused")).toBeVisible({ timeout: 15000 });
   await expect(page.locator(".row")).toHaveCount(2);
+  expect(await (await page.request.get("/api/models")).json()).toEqual({
+    sam: false,
+    sam2: true,
+    sam2_tiny: false,
+  });
 });
 
-test("SAM 2 lazy selection and mask refinement", async ({ page }) => {
-  test.skip(process.env.TEST_SAM !== "1", "Requires both SAM checkpoints");
+test("Tiny lazy selection and mask refinement", async ({ page }) => {
+  test.skip(
+    process.env.TEST_SAM !== "1",
+    "Requires SAM 2.1 Tiny and SAM 1 checkpoints",
+  );
   test.setTimeout(220000);
   const loads: string[] = [];
   page.on("request", (req) => {
@@ -239,15 +263,17 @@ test("SAM 2 lazy selection and mask refinement", async ({ page }) => {
   await page.getByRole("button", { name: "Mask", exact: true }).click();
   expect(loads).toEqual([]);
   const selected = page.waitForResponse(
-    (r) => r.url().endsWith("/models/sam2/load"),
+    (r) => r.url().endsWith("/models/sam2_tiny/load"),
     { timeout: 90000 },
   );
-  await page.getByLabel("Segmentation method").selectOption("sam2");
+  await page.getByLabel("Segmentation method").selectOption("sam2_tiny");
   const response = await selected;
   expect(response.status(), await response.text()).toBe(200);
+  expect((await response.json()).model).toBe("sam2.1_hiera_tiny");
   expect(await (await page.request.get("/api/models")).json()).toEqual({
     sam: false,
-    sam2: true,
+    sam2: false,
+    sam2_tiny: true,
   });
   const brush = page.getByLabel("Mask brush");
   const r = (await brush.boundingBox())!;
@@ -259,7 +285,7 @@ test("SAM 2 lazy selection and mask refinement", async ({ page }) => {
   await page.mouse.up();
   await expect(page.getByRole("button", { name: "Refine mask" })).toBeEnabled();
   const painted = page.waitForResponse(
-    (r) => r.url().endsWith("/masks?method=sam2"),
+    (r) => r.url().endsWith("/masks?method=sam2_tiny"),
     { timeout: 100000 },
   );
   await page.getByRole("button", { name: "Refine mask" }).click();
@@ -273,7 +299,7 @@ test("SAM 2 lazy selection and mask refinement", async ({ page }) => {
     page.getByRole("button", { name: "Refine mask" }),
   ).toBeDisabled();
   const mask = page.waitForResponse(
-    (r) => r.url().endsWith("/masks?method=sam2"),
+    (r) => r.url().endsWith("/masks?method=sam2_tiny"),
     { timeout: 100000 },
   );
   await page.locator("input[type=file]").setInputFiles("../fixtures/Mug.png");
@@ -290,6 +316,7 @@ test("SAM 2 lazy selection and mask refinement", async ({ page }) => {
   expect((await switched).ok()).toBe(true);
   expect(await (await page.request.get("/api/models")).json()).toEqual({
     sam: true,
+    sam2_tiny: false,
     sam2: false,
   });
 });
