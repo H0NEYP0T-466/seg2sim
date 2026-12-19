@@ -89,6 +89,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Status */
+        get: operations["status_api_models_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/models/{model}/load": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Load */
+        post: operations["load_api_models__model__load_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -236,6 +270,16 @@ export interface components {
             background_url: string;
             /** Objects */
             objects: components["schemas"]["Object"][];
+        };
+        /** MaskPrompt */
+        MaskPrompt: {
+            /**
+             * Type
+             * @constant
+             */
+            type: "mask";
+            /** Mask Id */
+            mask_id: string;
         };
         /** Object */
         Object: {
@@ -430,7 +474,9 @@ export interface operations {
     };
     upload_api_scenes__sid__masks_import_post: {
         parameters: {
-            query?: never;
+            query?: {
+                seed?: boolean;
+            };
             header?: never;
             path: {
                 sid: string;
@@ -498,6 +544,59 @@ export interface operations {
             };
         };
     };
+    status_api_models_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
+                };
+            };
+        };
+    };
+    load_api_models__model__load_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                model: "sam" | "sam2";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Health"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     health_api_health_get: {
         parameters: {
             query?: never;
@@ -521,7 +620,7 @@ export interface operations {
     predict_api_scenes__sid__masks_post: {
         parameters: {
             query?: {
-                method?: "sam" | "difference";
+                method?: "sam" | "sam2" | "difference";
             };
             header?: never;
             path: {
@@ -531,7 +630,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Click"] | components["schemas"]["Box"];
+                "application/json": components["schemas"]["Click"] | components["schemas"]["Box"] | components["schemas"]["MaskPrompt"];
             };
         };
         responses: {

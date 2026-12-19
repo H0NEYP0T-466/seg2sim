@@ -496,3 +496,31 @@ td {
 a {
   color: var(--blue);
 }
+.tools {
+  margin-bottom: 16px;
+}
+.tools h3 {
+  padding-left: 0;
+  margin-right: auto;
+}
+.preview canvas.brush {
+  opacity: 0.7;
+}
+.brush-tools {
+  padding-top: 12px;
+}
+.brush-tools input[type="range"] {
+  width: 100px;
+  margin: 0;
+}
+.preview:has(.brush) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.preview:has(.brush) img,
+.preview:has(.brush) canvas {
+  grid-area: 1/1/2/2;
+}
+.brush-tools {
+  grid-row: 2;
+}

@@ -2,7 +2,7 @@ import json
 import re
 from hashlib import sha256
 from pathlib import Path
-from typing import Annotated, Literal, Protocol
+from typing import Annotated, Literal
 from uuid import uuid4
 
 import cv2
@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse
 from PIL import Image
 from pydantic import BaseModel, Field
 
-from .segment import Box, Click, Difference, Health, Sam
+from .segment import Box, Click, Difference, Health, MaskPrompt, Sam
 from .vision import decode, extract, reject
 
 root = Path(__file__).resolve().parents[2] / "data"
@@ -137,9 +137,9 @@ def create(
     return s
 
 
-def candidate(sid, mask):
+def candidate(sid, mask, seed=False):
     key = uid()
-    if cv2.connectedComponents(np.asarray(mask))[0] != 2:
+    if not seed and cv2.connectedComponents(np.asarray(mask))[0] != 2:
         reject(
             "Disconnected regions. Select a tighter box or import one connected object."
         )
@@ -149,9 +149,9 @@ def candidate(sid, mask):
 
 
 @app.post("/api/scenes/{sid}/masks/import")
-def upload(sid: str, mask: UploadFile) -> Candidate:
+def upload(sid: str, mask: UploadFile, seed: bool = False) -> Candidate:
     s = get(sid)
-    return candidate(sid, decode(mask, (s.width, s.height), True))
+    return candidate(sid, decode(mask, (s.width, s.height), True), seed)
 
 
 @app.post("/api/scenes/{sid}/prepare")
@@ -199,12 +199,25 @@ def prepare(sid: str, req: Request) -> Manifest:
     return s.manifest
 
 
-class Adapter(Protocol):
-    def info(self) -> Health: ...
-    def predict(self, src, prompt) -> np.ndarray: ...
-
-
 sam = Sam()
+sam2 = Sam(second=True)
+models = {"sam": sam, "sam2": sam2}
+
+
+@app.get("/api/models")
+def status() -> dict[str, bool]:
+    active = Sam.active
+    return {
+        key: active is not None and active[0] == model.kind
+        for key, model in models.items()
+    }
+
+
+@app.post("/api/models/{model}/load")
+def load(model: Literal["sam", "sam2"]) -> Health:
+    selected = models[model]
+    selected.load()
+    return selected.info()
 
 
 @app.get("/api/health")
@@ -214,10 +227,24 @@ def health() -> Health:
 
 @app.post("/api/scenes/{sid}/masks")
 def predict(
-    sid: str, prompt: Click | Box, method: Literal["sam", "difference"] = "sam"
+    sid: str,
+    prompt: Click | Box | MaskPrompt,
+    method: Literal["sam", "sam2", "difference"] = "sam",
 ) -> Candidate:
     s = get(sid)
-    if isinstance(prompt, Click):
+    seed = None
+    if isinstance(prompt, MaskPrompt):
+        if method == "difference":
+            reject("Choose SAM or SAM 2 to refine a mask.")
+        mid = prompt.mask_id
+        if (
+            not re.fullmatch("[a-f0-9]{32}", mid)
+            or not (root / sid / (mid + ".mask")).is_file()
+        ):
+            reject("Choose a mask from this scene.")
+        seed = read(sid, mid)
+        ok = True
+    elif isinstance(prompt, Click):
         x, y = prompt.xy
         ok = 0 <= x < s.width and 0 <= y < s.height
     else:
@@ -225,7 +252,7 @@ def predict(
         ok = 0 <= x < r <= s.width and 0 <= y < b <= s.height
     if not ok:
         reject("Select a point or box inside the image.")
-    model: Adapter = sam
+    model = sam2 if method == "sam2" else sam
     if method == "difference":
         if not s.empty_url:
             reject("Difference needs an empty background.")
@@ -236,7 +263,7 @@ def predict(
         size=src.size,
         prompt=prompt.model_dump(),
         model=model.info().model_dump(),
-        processing="binary-v1-threshold30",
+        processing="binary-v3-threshold30-mask4-extent",
     )
     key = sha256(json.dumps(meta, sort_keys=True).encode()).hexdigest()
     path = root / sid / (key + ".json")
@@ -244,7 +271,11 @@ def predict(
         return Candidate(**json.loads(path.read_text())["candidate"]).model_copy(
             update={"cached": True}
         )
-    a = model.predict(src, prompt)
+    a = (
+        model.predict(src, prompt, seed)
+        if seed is not None
+        else model.predict(src, prompt)
+    )
     if not a.any():
         reject("Empty prediction. Try another prompt.")
     result = candidate(sid, Image.fromarray(a.astype("uint8") * 255))

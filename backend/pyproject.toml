@@ -11,6 +11,11 @@ pythonpath=["."]
 [project.optional-dependencies]
 sam = ["torch==2.14.1+cpu", "torchvision==0.29.1+cpu", "segment-anything==1.0"]
 
+sam2 = ["seg2sim[sam]", "SAM-2 @ https://github.com/facebookresearch/sam2/archive/2b90b9f5ceec907a1c18123530e92e794ad901a4.tar.gz"]
+
+[tool.uv]
+no-build-isolation-package = ["sam-2"]
+
 [tool.uv.sources]
 torch = [{ index = "pytorch-cpu" }]
 torchvision = [{ index = "pytorch-cpu" }]

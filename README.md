@@ -42,21 +42,28 @@ Space plays or pauses. G flips gravity, R resets and D toggles the actual collis
 
 ## Optional segmentation
 
-The adapter uses Meta’s original SAM ViT-B. To enable CPU inference on Linux with Python 3.12, run these commands from the repository root. The checkpoint is stored locally and excluded from Git.
+The model selector supports [SAM ViT-B](https://github.com/facebookresearch/segment-anything#model-checkpoints) and [SAM 2.1 Hiera Tiny](https://github.com/facebookresearch/sam2#model-description). Tiny is the smallest 2.1 model and suits CPU-only image work. Both run locally. The sam2 extra includes the first SAM and installs the pinned upstream Meta source with its CPU dependencies. The optional CUDA extension is disabled. With Python 3.12 on Linux run from the project root
 
 ```sh
 cd backend
-uv sync --locked --extra sam
-.venv/bin/python download_sam.py
+SAM2_BUILD_CUDA=0 uv sync --locked --extra sam2
+.venv/bin/python download_sam.py both
 TEST_SAM=1 .venv/bin/pytest tests/test_sam.py -qs
 .venv/bin/uvicorn app.main:app
 ```
 
-The downloader checks the SHA-256 of [Meta’s ViT-B checkpoint](https://github.com/facebookresearch/segment-anything#model-checkpoints) before placing it at `backend/weights/sam_vit_b_01ec64.pth`. Running the downloader again verifies the file in place. Use the SAM extra on future syncs to keep the CPU packages installed. No network access is needed for inference.
+The downloader verifies SHA-256 before installing either file under backend/weights. It checks existing files in place. Use the same extra on future syncs to retain both models. For ViT-B alone use `--extra sam` and `download_sam.py sam`. Keep custom SAM checkpoints trusted. The checkpoint and device overrides are in .env.example. The device setting applies to both models.
 
-Open New scene and upload a photo. The editor selects Local SAM when available. Click inside an object or draw a box. The first prompt initializes the model and encodes the image. Further prompts on that image reuse the embedding. Photo difference remains available for aligned pairs. The bundled example uses saved masks.
+### Selection tools
 
-GET /api/health reports package availability, device and checkpoint SHA-256. Restart after changing the optional variables in `.env.example`. Only use trusted custom checkpoint files. The default checkpoint hash is verified before loading. SAM 3.1 is outside this configuration. API documentation lives at http://127.0.0.1:8000/docs. With the API running use `cd frontend && npm run types` after schema changes.
+Open New scene, upload a photo and pick a model in the editor. A fresh API process starts with neither predictor loaded. Selecting SAM 2.1 calls POST /api/models/sam2/load. The default SAM loads on its first uncached prompt or explicit selection. Switching model generations releases the previous predictor and its image embedding. The next prompt encodes the current photo and further prompts reuse those features. The demo scene opens from saved masks. No inference is needed for playback.
+
+* **Point** — Click inside an object. The highest scoring proposal is shown.
+* **Box** — Drag a rectangle around the full object. A click alone cannot start a box prediction.
+* **Mask** — Paint a rough silhouette, adjust brush size, erase mistakes and choose Refine mask. Alternatively upload a black and white PNG in Mask mode or use Refine preview on an existing proposal. The server converts the full-image seed into 256 × 256 logits (±4), with padding for SAM and square resizing for SAM 2. It passes the seed's enclosing rectangle together with the dense mask prompt. A binary seed alone gave empty SAM 1 predictions on both fixture objects. Check the result before accepting. These synthetic logits approximate a previous model output.
+* For direct PNG import without inference use Point or Box mode. Photo difference supports point and box only. Disconnected final regions require another prompt or a corrected mask.
+
+GET /api/models reports the active predictor. GET /api/health describes the original SAM configuration. POST /api/scenes/{sid}/masks accepts method=sam, sam2 or difference. For a mask prompt pass `{"type":"mask","mask_id":"…"}` with a candidate from the same scene, including drafts uploaded via /masks/import?seed=true. Model, checkpoint and prompt are included in cache keys. See http://127.0.0.1:8000/docs. To refresh the generated client schema run `cd frontend && npm run types` with the API running.
 
 ## Verify
 

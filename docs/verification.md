@@ -34,3 +34,18 @@ Installed the optional SAM group with `cd backend && uv sync --locked --extra sa
 `TEST_SAM=1 .venv/bin/pytest -qs tests/test_sam.py` passed both tests in 50.16 seconds including startup. On fixtures/pair.png the positive point at (280, 160) returned mug IoU 0.9950 and the box (202, 415, 685, 505) returned book IoU 0.9987. These compare the neural masks to the synthetic generator masks. The 135-trial study above used the original fixed segmentation and independent polygon labels. It has not been replaced by the inference test.
 
 After the earlier dev servers stopped mid-run, the fresh Playwright-managed run passed all five browser tests. Reproduce in frontend with `TEST_SAM=1 npm run e2e`. The SAM test used a fresh upload, confirmed automatic model selection and two uncached API responses, then prepared a two-body scene. The synthetic test does not establish accuracy on camera images. Six Vitest tests, six base backend tests and the production build passed. The optional inference test runs separately as shown above.
+
+## SAM 2.1 and explicit prompt tools
+
+Seg2Sim uses the [Meta SAM 2 source at revision 2b90b9f](https://github.com/facebookresearch/sam2/tree/2b90b9f5ceec907a1c18123530e92e794ad901a4). The local [SAM 2.1 Hiera Tiny checkpoint](https://huggingface.co/facebook/sam2.1-hiera-tiny/blob/main/sam2.1_hiera_tiny.pt) matched SHA-256 `7402e0d864fa82708a20fbd15bc84245c2f26dff0eb43a4b5b93452deb34be69`. CPU inference uses the upstream image predictor. Both checkpoints remain outside Git. From backend, run `.venv/bin/python download_sam.py both` to verify the installed files.
+
+The commands `.venv/bin/pytest -q` and `TEST_SAM=1 .venv/bin/pytest -qs tests/test_sam.py` passed eight base tests and four prompt tests respectively. Two prompt tests are common to both runs. The model runs use the same 960 × 600 synthetic image, point (280, 160), book box (202, 415, 685, 505), and Mug.png as the binary seed. Each entry below is IoU against the corresponding generated mask.
+
+| CPU predictor | Mug point | Book box | Mug mask |
+|---|---:|---:|---:|
+| SAM ViT-B | 0.9950 | 0.9981 | 0.9935 |
+| SAM 2.1 Hiera Tiny | 0.9937 | 0.9958 | 0.9910 |
+
+The mask test starts with the reference silhouette itself and checks coordinate conversion and prompt execution. It does not measure improvement from rough sketches. The box tool now requests one output, while a point asks for multiple proposals and chooses the highest score. See the [SAM predictor](https://github.com/facebookresearch/segment-anything/blob/main/segment_anything/predictor.py) and [SAM 2 predictor](https://github.com/facebookresearch/sam2/blob/main/sam2/sam2_image_predictor.py) for their low-resolution mask interfaces. Torch emits a deprecation warning for the upstream SAM 2 use of torch.jit.script.
+
+In frontend, `npm test` passed six unit tests, `npm run build` passed and `TEST_SAM=1 npm run e2e` passed six Chromium tests. The last test checked that entering Mask mode did not issue a model load, switched to SAM 2, submitted a brush stroke over the book and a mug PNG, then switched back to SAM. The model status endpoint reported only the selected predictor after each switch. The brush path was verified for a successful preview, without a quantitative accuracy threshold.

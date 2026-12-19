@@ -1,0 +1,27 @@
+Seg2Sim
+Open two terminals and keep both running.
+
+Terminal 1 — FastAPI backend
+cd ~/Projects/FAST_API/seg2sim/backend
+source .venv/bin/activate
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+
+Terminal 2 — React frontend
+cd ~/Projects/FAST_API/seg2sim/frontend
+npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
+
+Open in your browser
+App           http://127.0.0.1:5173/
+API docs      http://127.0.0.1:8000/docs
+SAM status    http://127.0.0.1:8000/api/health
+
+To stop Seg2Sim, press Ctrl+C in each terminal.
+
+To use SAM 2, open New scene, upload a photo, then select SAM 2.1 Hiera Tiny.
+Choose Point, Box or Mask. The first prompt encodes the image on CPU.
+Loaded model status    http://127.0.0.1:8000/api/models
+
+Only if reinstalling the SAM dependencies and weights
+cd ~/Projects/FAST_API/seg2sim/backend
+SAM2_BUILD_CUDA=0 uv sync --locked --extra sam2
+.venv/bin/python download_sam.py both

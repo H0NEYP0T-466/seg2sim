@@ -25,6 +25,11 @@ class Box(BaseModel):
     xyxy: tuple[int, int, int, int]
 
 
+class MaskPrompt(BaseModel):
+    type: Literal["mask"]
+    mask_id: str
+
+
 class Health(BaseModel):
     status: str = "ok"
     available: bool
@@ -39,8 +44,36 @@ DEFAULT_WEIGHTS = (
 SAM_SHA256 = "ec2df62732614e57411cdcf32a23ffdf28910380d03139ee0f4fcbe91eb8c912"
 
 
+SAM2_WEIGHTS = DEFAULT_WEIGHTS.parent / "sam2.1_hiera_tiny.pt"
+SAM2_SHA256 = "7402e0d864fa82708a20fbd15bc84245c2f26dff0eb43a4b5b93452deb34be69"
+
+
+def mask_logits(seed, sam2):
+    """SAM pads to a square after scaling its long edge. SAM 2 stretches to a square."""
+    w, h = seed.size
+    scale = 256 / max(w, h)
+    width, height = (
+        (256, 256) if sam2 else (max(1, round(w * scale)), max(1, round(h * scale)))
+    )
+    resized = cv2.resize(
+        np.asarray(seed, dtype=np.float32) / 255,
+        (width, height),
+        interpolation=cv2.INTER_AREA,
+    )
+    logits = np.full((1, 256, 256), -4, dtype=np.float32)
+    logits[0, :height, :width] = 8 * resized - 4
+    return logits
+
+
 class Sam:
-    def __init__(self):
+    # Both generations share one slot. A predictor owns mutable image features.
+    lock = threading.RLock()
+    active = None
+    _predictor = None
+    _image_key = None
+
+    def __init__(self, second=False):
+        self.second = second
         self.kind = os.getenv("SAM_MODEL", "vit_b")
         configured = os.getenv("SAM_CHECKPOINT")
         self.path = (
@@ -48,23 +81,32 @@ class Sam:
             if configured
             else (DEFAULT_WEIGHTS if self.kind == "vit_b" else Path())
         )
-        self.image_key = None
+        if second:
+            self.kind = "sam2.1_hiera_tiny"
+            self.path = SAM2_WEIGHTS
         self.device = os.getenv("SAM_DEVICE", "cpu")
-        self.lock = threading.Lock()
 
     def info(self):
         return self._info(self.path.stat().st_mtime_ns if self.path.is_file() else None)
 
-    @lru_cache(maxsize=1)
+    @lru_cache(maxsize=2)
     def _info(self, modified):
         available = self.path.is_file() and all(
-            find_spec(p) for p in ("segment_anything", "torch", "torchvision")
+            find_spec(p)
+            for p in (
+                "sam2" if self.second else "segment_anything",
+                "torch",
+                "torchvision",
+            )
         )
         checkpoint = "none"
         if available:
             with self.path.open("rb") as f:
                 checkpoint = file_digest(f, "sha256").hexdigest()
-            if self.path == DEFAULT_WEIGHTS and checkpoint != SAM_SHA256:
+            expected = {DEFAULT_WEIGHTS: SAM_SHA256, SAM2_WEIGHTS: SAM2_SHA256}.get(
+                self.path
+            )
+            if expected and checkpoint != expected:
                 available = False
         return Health(
             available=available,
@@ -73,8 +115,15 @@ class Sam:
             device=self.device,
         )
 
-    @lru_cache(maxsize=1)
-    def predictor(self, checkpoint_hash):
+    def _build(self):
+        if self.second:
+            from sam2.build_sam import build_sam2
+            from sam2.sam2_image_predictor import SAM2ImagePredictor
+
+            model = build_sam2(
+                "configs/sam2.1/sam2.1_hiera_t.yaml", str(self.path), device=self.device
+            )
+            return SAM2ImagePredictor(model)
         from segment_anything import SamPredictor, sam_model_registry
 
         return SamPredictor(
@@ -83,33 +132,57 @@ class Sam:
             )
         )
 
-    def predict(self, src, prompt):
-        if not self.info().available:
-            reject(
-                "SAM unavailable. Import a binary PNG or use two-photo difference.", 503
-            )
-        try:
-            with self.lock:
-                checkpoint = self.info().checkpoint
-                p = self.predictor(checkpoint)
-                key = (checkpoint, src.size, sha256(src.tobytes()).digest())
-                if self.image_key != key:
-                    self.image_key = None
+    def load(self):
+        with self.lock:
+            if not self.info().available:
+                reject(
+                    f"{self.kind} unavailable. Check the packages and weights or import a PNG.",
+                    503,
+                )
+            identity = (self.kind, self.info().checkpoint, self.device)
+            if Sam.active != identity:
+                Sam.active = Sam._predictor = Sam._image_key = None
+                try:
+                    Sam._predictor = self._build()
+                except Exception:
+                    logging.exception("Local model load failed")
+                    reject(
+                        f"Could not load {self.kind}. Check the checkpoint and device.",
+                        503,
+                    )
+                Sam.active = identity
+            return Sam._predictor
+
+    def predict(self, src, prompt, seed=None):
+        with self.lock:
+            p = self.load()
+            try:
+                key = (src.size, sha256(src.tobytes()).digest())
+                if Sam._image_key != key:
+                    Sam._image_key = None
                     p.set_image(np.array(src))
-                    self.image_key = key
-                args = (
-                    dict(
+                    Sam._image_key = key
+                if isinstance(prompt, Click):
+                    args = dict(
                         point_coords=np.array([prompt.xy]),
                         point_labels=np.array([prompt.label]),
                     )
-                    if isinstance(prompt, Click)
-                    else dict(box=np.array(prompt.xyxy))
+                elif isinstance(prompt, Box):
+                    args = dict(box=np.array(prompt.xyxy))
+                else:
+                    # Binary seeds lack a previous point or box. Supply their extent too.
+                    x, y, w, h = cv2.boundingRect(np.asarray(seed))
+                    args = dict(
+                        mask_input=mask_logits(seed, self.second),
+                        box=np.array([x, y, x + w, y + h]),
+                    )
+                masks, scores, _ = p.predict(
+                    **args, multimask_output=isinstance(prompt, Click)
                 )
-                masks, scores, _ = p.predict(**args, multimask_output=True)
-                return masks[np.argmax(scores)]
-        except Exception:
-            logging.exception("Local SAM inference failed")
-            reject("SAM failed. Check weights and device or import a PNG.", 503)
+                return masks[np.argmax(scores)].astype(bool, copy=False)
+            except Exception:
+                logging.exception("Local inference failed")
+                reject(f"{self.kind} failed. Try another prompt or import a PNG.", 503)
 
 
 class Difference:

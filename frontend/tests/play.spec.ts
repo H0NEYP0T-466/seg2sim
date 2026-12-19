@@ -90,6 +90,7 @@ test("editor accepts differences, imported masks and single photo", async ({
             position: { x: r.width * 0.32, y: r.height * 0.3 },
           });
         else {
+          await page.getByRole("button", { name: "Box", exact: true }).click();
           await page.mouse.move(r.x + r.width * 0.16, r.y + r.height * 0.65);
           await page.mouse.down();
           await page.mouse.move(r.x + r.width * 0.8, r.y + r.height * 0.9, {
@@ -208,6 +209,7 @@ test("real SAM selects two objects on a fresh upload", async ({ page }) => {
     if (label === "Mug") {
       await page.mouse.click(x(280.5), y(160.5));
     } else {
+      await page.getByRole("button", { name: "Box", exact: true }).click();
       await page.mouse.move(x(202.5), y(415.5));
       await page.mouse.down();
       await page.mouse.move(x(684.5), y(504.5), { steps: 4 });
@@ -222,4 +224,72 @@ test("real SAM selects two objects on a fresh upload", async ({ page }) => {
   await page.getByText("Prepare scene").click();
   await expect(page.getByText("Paused")).toBeVisible({ timeout: 15000 });
   await expect(page.locator(".row")).toHaveCount(2);
+});
+
+test("SAM 2 lazy selection and mask refinement", async ({ page }) => {
+  test.skip(process.env.TEST_SAM !== "1", "Requires both SAM checkpoints");
+  test.setTimeout(220000);
+  const loads: string[] = [];
+  page.on("request", (req) => {
+    if (req.url().endsWith("/load")) loads.push(req.url());
+  });
+  await page.goto("/");
+  await page.getByText("Paused").waitFor();
+  await page.getByText("Edit masks").click();
+  await page.getByRole("button", { name: "Mask", exact: true }).click();
+  expect(loads).toEqual([]);
+  const selected = page.waitForResponse(
+    (r) => r.url().endsWith("/models/sam2/load"),
+    { timeout: 90000 },
+  );
+  await page.getByLabel("Segmentation method").selectOption("sam2");
+  const response = await selected;
+  expect(response.status(), await response.text()).toBe(200);
+  expect(await (await page.request.get("/api/models")).json()).toEqual({
+    sam: false,
+    sam2: true,
+  });
+  const brush = page.getByLabel("Mask brush");
+  const r = (await brush.boundingBox())!;
+  await page.mouse.move(r.x + r.width * 0.23, r.y + r.height * 0.76);
+  await page.mouse.down();
+  await page.mouse.move(r.x + r.width * 0.69, r.y + r.height * 0.76, {
+    steps: 10,
+  });
+  await page.mouse.up();
+  await expect(page.getByRole("button", { name: "Refine mask" })).toBeEnabled();
+  const painted = page.waitForResponse(
+    (r) => r.url().endsWith("/masks?method=sam2"),
+    { timeout: 100000 },
+  );
+  await page.getByRole("button", { name: "Refine mask" }).click();
+  const result = await painted;
+  expect(result.status(), await result.text()).toBe(200);
+  await expect(page.getByText("Refine preview")).toBeVisible();
+  await page.screenshot({ path: "test-results/brush.png", fullPage: true });
+  await page.getByText("Cancel", { exact: true }).click();
+  await page.getByRole("button", { name: "Clear", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Refine mask" }),
+  ).toBeDisabled();
+  const mask = page.waitForResponse(
+    (r) => r.url().endsWith("/masks?method=sam2"),
+    { timeout: 100000 },
+  );
+  await page.locator("input[type=file]").setInputFiles("../fixtures/Mug.png");
+  const res = await mask;
+  expect(res.status(), await res.text()).toBe(200);
+  expect(res.request().postDataJSON().type).toEqual("mask");
+  await expect(page.getByText("Refine preview")).toBeVisible();
+  expect(loads.length).toBe(1);
+  const switched = page.waitForResponse(
+    (r) => r.url().endsWith("/models/sam/load"),
+    { timeout: 90000 },
+  );
+  await page.getByLabel("Segmentation method").selectOption("sam");
+  expect((await switched).ok()).toBe(true);
+  expect(await (await page.request.get("/api/models")).json()).toEqual({
+    sam: true,
+    sam2: false,
+  });
 });

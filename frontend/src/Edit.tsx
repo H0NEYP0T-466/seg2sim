@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { MaskTool } from "./MaskTool";
 import { Trash2, Upload } from "lucide-react";
 import { api, fixture, load, prepare, type Mask, type Scene } from "./api";
 import type { components } from "./schema";
@@ -91,6 +92,28 @@ export function Edit({ s, open }: { s: Scene; open: Open }) {
       .catch(() => {});
     return () => control.abort();
   }, []);
+  const [tool, selectTool] = useState<"point" | "box" | "mask">("point");
+  const [loading, setLoading] = useState(false);
+  const [brushKey, resetBrush] = useState(0);
+  async function changeModel(next: string) {
+    choose(next);
+    fail("");
+    if (next === "difference") {
+      selectTool("point");
+      return;
+    }
+    setLoading(true);
+    try {
+      const response = await fetch("/api/models/" + next + "/load", {
+        method: "POST",
+      });
+      if (!response.ok) throw Error((await response.json()).detail);
+    } catch (e) {
+      fail((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }
   const c = useRef<HTMLCanvasElement>(null);
   const start = useRef<number[] | null>(null);
   const [rect, box] = useState<number[]>();
@@ -139,11 +162,18 @@ export function Edit({ s, open }: { s: Scene; open: Open }) {
       ),
     ];
   }
-  async function propose(data: FormData | object) {
-    if (busy) return;
+  async function propose(data: FormData | object, seed = false) {
+    if (busy || loading) return;
     wait(true);
     fail("");
     try {
+      if (seed) {
+        const initial = await api<Mask>(
+          "/" + s.id + "/masks/import?seed=true",
+          data,
+        );
+        data = { type: "mask", mask_id: initial.mask_id };
+      }
       const result = await api<Omit<Mask, "label">>(
         "/" +
           s.id +
@@ -151,7 +181,11 @@ export function Edit({ s, open }: { s: Scene; open: Open }) {
           (data instanceof FormData ? "/import" : "?method=" + method),
         data,
       );
-      preview({ ...result, label: "Object " + (masks.length + 1) });
+      preview({
+        ...result,
+        label: current?.label ?? "Object " + (masks.length + 1),
+      });
+      resetBrush((k) => k + 1);
     } catch (e) {
       fail((e as Error).message);
     } finally {
@@ -161,7 +195,22 @@ export function Edit({ s, open }: { s: Scene; open: Open }) {
   return (
     <div className="workspace">
       <div className="card">
-        <h3>Selection mode</h3>
+        <div className="tools actions">
+          <h3>Selection mode</h3>
+          {(["point", "box", "mask"] as const).map((t) => (
+            <button
+              key={t}
+              disabled={
+                busy || loading || (method === "difference" && t === "mask")
+              }
+              aria-pressed={tool === t}
+              className={tool === t ? "active" : ""}
+              onClick={() => selectTool(t)}
+            >
+              {t[0].toUpperCase() + t.slice(1)}
+            </button>
+          ))}
+        </div>
         <div className="preview">
           <img src={s.preview_url} />
           <canvas
@@ -169,13 +218,13 @@ export function Edit({ s, open }: { s: Scene; open: Open }) {
             height={s.height}
             ref={c}
             onPointerDown={(e) => {
-              if (!busy) {
+              if (!busy && !loading && e.isPrimary && tool !== "mask") {
                 start.current = point(e);
                 e.currentTarget.setPointerCapture(e.pointerId);
               }
             }}
             onPointerMove={(e) => {
-              if (start.current) {
+              if (start.current && tool === "box") {
                 const [x, y] = start.current,
                   [r, b] = point(e);
                 box([
@@ -196,8 +245,12 @@ export function Edit({ s, open }: { s: Scene; open: Open }) {
                 [r, b] = point(e);
               start.current = null;
               box(undefined);
+              if (tool === "box" && (x === r || y === b)) {
+                fail("Drag a box around the object.");
+                return;
+              }
               propose(
-                Math.abs(r - x) < 4 || Math.abs(b - y) < 4
+                tool === "point"
                   ? { type: "point", xy: [x, y], label: 1 }
                   : {
                       type: "box",
@@ -211,6 +264,18 @@ export function Edit({ s, open }: { s: Scene; open: Open }) {
               );
             }}
           />
+          {tool === "mask" && (
+            <MaskTool
+              key={brushKey}
+              scene={s}
+              busy={busy || loading}
+              submit={(file) => {
+                const f = new FormData();
+                f.append("mask", file, "brush.png");
+                propose(f, true);
+              }}
+            />
+          )}
           {rect && (
             <div
               style={{
@@ -226,8 +291,12 @@ export function Edit({ s, open }: { s: Scene; open: Open }) {
           )}
         </div>
         <p>
-          Click inside an object or drag a box. Blue shows the proposal. Green
-          marks accepted objects.
+          {tool === "point"
+            ? "Click inside an object."
+            : tool === "box"
+              ? "Drag a box around an object."
+              : "Paint the object in orange, then select Refine mask. You can also upload a binary mask or refine the blue preview."}{" "}
+          Blue shows the proposal. Green marks accepted objects.
         </p>
       </div>
       <aside>
@@ -235,9 +304,9 @@ export function Edit({ s, open }: { s: Scene; open: Open }) {
           <h4>Select an object</h4>
           <select
             aria-label="Segmentation method"
-            disabled={busy}
+            disabled={busy || loading}
             value={method}
-            onChange={(e) => choose(e.target.value)}
+            onChange={(e) => changeModel(e.target.value)}
           >
             {s.mode === "pair" && (
               <option value="difference">Photo difference</option>
@@ -248,19 +317,25 @@ export function Edit({ s, open }: { s: Scene; open: Open }) {
                 ? " · " + health.model + " · " + health.device
                 : ""}
             </option>
+            <option value="sam2">SAM 2.1 · Hiera Tiny</option>
           </select>
+          {loading && (
+            <p role="status">
+              Loading {method === "sam2" ? "SAM 2.1" : "SAM"}…
+            </p>
+          )}
           <label>
-            Import binary PNG
+            {tool === "mask" ? "Refine binary PNG" : "Import binary PNG"}
             <input
               type="file"
               accept="image/png"
-              disabled={busy}
+              disabled={busy || loading}
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 if (file) {
                   const f = new FormData();
                   f.append("mask", file);
-                  propose(f);
+                  propose(f, tool === "mask");
                   e.target.value = "";
                 }
               }}
@@ -271,14 +346,25 @@ export function Edit({ s, open }: { s: Scene; open: Open }) {
           )}
           {busy && (
             <p>
-              {method === "sam"
-                ? "Running SAM. The first selection can take longer on CPU…"
+              {method !== "difference"
+                ? "Running model. The first selection can take longer on CPU…"
                 : "Finding mask…"}
             </p>
           )}
           {error && <p role="alert">{error}</p>}
           {current && (
             <>
+              {tool === "mask" && (
+                <button
+                  className="active"
+                  disabled={busy || loading}
+                  onClick={() =>
+                    propose({ type: "mask", mask_id: current.mask_id })
+                  }
+                >
+                  Refine preview
+                </button>
+              )}
               <label>
                 Object name
                 <input
@@ -295,7 +381,7 @@ export function Edit({ s, open }: { s: Scene; open: Open }) {
               <div className="actions">
                 <button
                   className="primary"
-                  disabled={!current.label.trim() || busy}
+                  disabled={!current.label.trim() || busy || loading}
                   onClick={() => {
                     set([...masks, current]);
                     preview(undefined);
@@ -335,7 +421,7 @@ export function Edit({ s, open }: { s: Scene; open: Open }) {
           </label>
           <button
             className="primary"
-            disabled={!masks.length || busy || !!current}
+            disabled={!masks.length || busy || loading || !!current}
             onClick={() =>
               open(
                 prepare(s, masks, eps / 100).then((manifest) => ({

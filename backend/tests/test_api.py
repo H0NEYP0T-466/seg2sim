@@ -141,6 +141,7 @@ def test_rejections(client):
 
 def test_orientation_and_size():
     from fastapi import HTTPException, UploadFile
+
     from app.vision import decode
 
     stream = io.BytesIO()
@@ -153,3 +154,51 @@ def test_orientation_and_size():
     with pytest.raises(HTTPException) as exc:
         decode(UploadFile(stream), (40, 60))
     assert exc.value.status_code == 422
+
+
+def test_lazy_selection_and_mask_cache(client, monkeypatch):
+    built = []
+
+    class Predictor:
+        def set_image(self, img):
+            self.shape = img.shape[:2]
+
+        def predict(self, mask_input, box, multimask_output):
+            assert list(box) == [234, 98, 486, 287]
+            assert mask_input.shape == (1, 256, 256)
+            assert not multimask_output
+            return np.ones((1, *self.shape), dtype=bool), np.ones(1), None
+
+    def build(self):
+        built.append(self.kind)
+        return Predictor()
+
+    for key in ["active", "_predictor", "_image_key"]:
+        monkeypatch.setattr(main.Sam, key, None)
+    monkeypatch.setattr(main.Sam, "_build", build)
+    monkeypatch.setattr(
+        main.Sam,
+        "info",
+        lambda self: main.Health(
+            available=True, model=self.kind, checkpoint="test", device="cpu"
+        ),
+    )
+    assert client.get("/api/models").json() == {"sam": False, "sam2": False}
+    u = create(client)
+    mug = select(client, u, "Mug")
+    assert not built
+    for _ in range(2):
+        assert client.post("/api/models/sam2/load").status_code == 200
+    assert built == ["sam2.1_hiera_tiny"]
+    prompt = {"type": "mask", "mask_id": mug["mask_id"]}
+    assert client.post(u + "/masks?method=difference", json=prompt).status_code == 422
+    assert (
+        client.post(create(client) + "/masks?method=sam2", json=prompt).status_code
+        == 422
+    )
+    url = u + "/masks?method=sam2"
+    assert not client.post(url, json=prompt).json()["cached"]
+    assert client.post(url, json=prompt).json()["cached"]
+    assert not client.post(u + "/masks?method=sam", json=prompt).json()["cached"]
+    assert built == ["sam2.1_hiera_tiny", "vit_b"]
+    assert client.get("/api/models").json() == {"sam": True, "sam2": False}
