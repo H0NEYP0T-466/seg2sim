@@ -120,7 +120,7 @@ export async function run(
           objects: Array(n * n).fill(item),
         };
         const create = () => {
-          const w = new World(setup, mode);
+          const w = new World(setup, mode, [], false);
           w.paused = false;
           w.actors.forEach((actor, i) => {
             const { body, item } = actor;

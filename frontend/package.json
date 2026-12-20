@@ -11,16 +11,21 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "e2e": "playwright test",
-    "types": "openapi-typescript http://127.0.0.1:8000/openapi.json -o src/schema.ts"
+    "types": "openapi-typescript http://127.0.0.1:8000/openapi.json -o src/schema.ts",
+    "hand-model": "node download-hand.mjs",
+    "validate-glb": "node tests/validate.mjs"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "@fontsource-variable/inter": "^5.3.2",
+    "@mediapipe/tasks-vision": "^1.5.0",
     "@playwright/test": "^1.66.1",
     "@types/matter-js": "^0.20.2",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "d3-contour": "^4.0.3",
     "lucide-react": "^1.94.0",
     "matter-js": "^0.20.0",
     "openapi-typescript": "^7.13.0",
@@ -28,9 +33,16 @@
     "prettier": "^3.10.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "simplify-js": "^1.2.4",
+    "three": "^0.187.0",
     "typescript": "^5.9.3",
     "vite": "^8.4.4",
     "vitest": "^5.1.2"
   },
-  "type": "module"
+  "type": "module",
+  "devDependencies": {
+    "@types/d3-contour": "^3.0.6",
+    "@types/three": "^0.187.0",
+    "gltf-validator": "^2.0.0-dev.3.10"
+  }
 }

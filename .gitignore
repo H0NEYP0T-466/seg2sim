@@ -10,3 +10,6 @@ test-results/
 
 backend/weights/*.part
 backend/weights/*.pt
+
+fixtures/hand/*.task
+fixtures/hand/*.task.part

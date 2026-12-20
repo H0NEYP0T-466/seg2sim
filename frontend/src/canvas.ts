@@ -39,8 +39,30 @@ export function paint(
   w: World,
   images: Map<string, HTMLImageElement>,
   outlines: boolean,
+  background: "Photo" | "Grid" | "Paper" = "Photo",
 ) {
-  ctx.drawImage(images.get(w.scene.background_url)!, 0, 0);
+  if (background === "Photo")
+    ctx.drawImage(images.get(w.scene.background_url)!, 0, 0);
+  else {
+    const { width, height } = w.scene;
+    ctx.fillStyle = background === "Grid" ? "#191a1b" : "#faf9f3";
+    ctx.fillRect(0, 0, width, height);
+    if (background === "Grid") {
+      const step = Math.max(width, height) / 24;
+      ctx.strokeStyle = "#ffffff15";
+      ctx.lineWidth = step / 40;
+      ctx.beginPath();
+      for (let x = 0; x < width; x += step) {
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, height);
+      }
+      for (let y = 0; y < height; y += step) {
+        ctx.moveTo(0, y);
+        ctx.lineTo(width, y);
+      }
+      ctx.stroke();
+    }
+  }
   for (const a of w.actors) drawActor(ctx, a, images.get(a.item.sprite_url)!);
   if (outlines) {
     ctx.lineWidth = 2.5;

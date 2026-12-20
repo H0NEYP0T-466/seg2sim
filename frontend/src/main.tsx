@@ -1,11 +1,22 @@
 import { Lab } from "./Lab";
 import { Edit, Create } from "./Edit";
-import { StrictMode, useEffect, useState } from "react";
+import { lazy, Suspense, StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Boxes, Plus, FlaskConical, Box, LoaderCircle } from "lucide-react";
+import {
+  Boxes,
+  Plus,
+  Proportions,
+  Layers,
+  FlaskConical,
+  Box,
+  Orbit,
+  LoaderCircle,
+} from "lucide-react";
 import { api, assets, fixture, type Scene } from "./api";
 import { Sandbox, type Images } from "./Play";
+import "@fontsource-variable/inter/wght.css";
 import "./style.css";
+const Studio = lazy(() => import("./Studio"));
 let initial: Promise<Scene>;
 function App() {
   const [scene, set] = useState<Scene>(),
@@ -51,13 +62,13 @@ function App() {
           </strong>
           {m && (
             <div className="tabs">
-              {["Sandbox", "Experiment"].map((s, i) => (
+              {["Sandbox", "3D Studio", "Experiment"].map((s, i) => (
                 <button
                   key={s}
                   className={view === s.toLowerCase() ? "current" : ""}
                   onClick={() => show(s.toLowerCase())}
                 >
-                  {i ? <FlaskConical /> : <Box />}
+                  {i === 2 ? <FlaskConical /> : i === 1 ? <Orbit /> : <Box />}
                   {s}
                 </button>
               ))}
@@ -90,12 +101,30 @@ function App() {
             <div className="title">
               <h1>{localStorage.getItem(scene.id)}</h1>
               <span>
-                {scene.width} × {scene.height} px
+                <Proportions /> {scene.width} × {scene.height} px
               </span>
               <span>
+                <Layers />{" "}
                 {scene.mode === "pair" ? "Two photos" : "Single photo"}
               </span>
             </div>
+            {view === "3d studio" && m && (
+              <Suspense
+                fallback={
+                  <div className="loading">
+                    <LoaderCircle />
+                    Building models…
+                  </div>
+                }
+              >
+                <Studio
+                  key={m.id}
+                  scene={m}
+                  images={images}
+                  edit={() => show("edit")}
+                />
+              </Suspense>
+            )}
             {view === "experiment" && m && <Lab scene={m} images={images} />}
             {view === "edit" && <Edit s={scene} open={open} />}
             {view === "sandbox" && m && (

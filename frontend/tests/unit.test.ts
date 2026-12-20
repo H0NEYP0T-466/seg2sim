@@ -9,7 +9,7 @@ test("aligned mug, off-center impulse, gravity and rest", () => {
     b = a.body;
   expect(center(a).x - a.item.pivot[0]).toBeCloseTo(234);
   expect(center(a).y - a.item.pivot[1]).toBeCloseTo(98);
-  w.paused = false;
+  w.releaseAll();
   M.Body.applyForce(
     b,
     { x: b.position.x + 60, y: b.position.y },
@@ -36,7 +36,7 @@ test("collision, pause, gravity and reset", () => {
   });
   w.step();
   expect(w.engine.timing.timestamp).toBe(0);
-  w.paused = false;
+  w.releaseAll();
   for (let i = 0; i < 160; i++) w.step();
   expect(hit).toBe(true);
   w.reverse();
@@ -47,7 +47,7 @@ test("collision, pause, gravity and reset", () => {
   w.move({ x: 310, y: 110 });
   w.step();
   w.release();
-  expect(w.actors[0].body.angularVelocity).not.toBe(0);
+  expect(w.actors[0].body.angularVelocity).toBe(0);
   w.reset("contour");
   expect(w.paused).toBe(true);
   expect(w.engine.gravity.y).toBe(1);
@@ -82,7 +82,7 @@ test("IoU thresholds the red channel and counts union once", () => {
 });
 test("long pauses do not change velocity on reversal", () => {
   const w = new World(scene, "box");
-  w.paused = false;
+  w.releaseAll();
   w.step();
   const b = w.actors[0].body;
   const velocity = { ...b.velocity };
@@ -140,3 +140,107 @@ test.each(["box", "hull", "contour"] as const)(
     w.dispose();
   },
 );
+
+test("dragging locks the grab offset, contains the body and leaves untouched objects fixed", () => {
+  const w = new World(scene, "contour");
+  const [mug, book] = w.actors,
+    initial = { ...book.body.position };
+  const angle = mug.body.angle;
+  expect(w.grab({ x: 275, y: 180 })).toBe(true);
+  for (const point of [
+    { x: -10000, y: -10000 },
+    { x: 10000, y: 10000 },
+    { x: 500, y: 150 },
+  ]) {
+    w.move(point);
+    for (let i = 0; i < 15; i++) w.step();
+    expect(mug.body.angle).toEqual(angle);
+    for (const p of parts(mug.body))
+      for (const v of p.vertices) {
+        expect(v.x).toBeGreaterThanOrEqual(-0.001);
+        expect(v.y).toBeGreaterThanOrEqual(-0.001);
+        expect(v.x).toBeLessThanOrEqual(scene.width);
+        expect(v.y).toBeLessThanOrEqual(scene.height);
+      }
+  }
+  w.release(false);
+  for (let i = 0; i < 200; i++) w.step();
+  expect(book.body.position).toEqual(initial);
+  expect(book.body.angle).toBe(0);
+  expect(mug.body.position.y).toBeGreaterThan(200);
+  w.reverse();
+  for (let i = 0; i < 60; i++) w.step();
+  expect(book.body.position).toEqual(initial);
+  w.reset();
+  expect(w.actors.every((a) => a.body.isStatic)).toBe(true);
+});
+test("gravity off arrests falling, and release leaves exactly the placed position", () => {
+  const w = new World(scene, "box");
+  w.grab({ x: 275, y: 180 });
+  w.release();
+  for (let i = 0; i < 9; i++) w.step();
+  const b = w.actors[0].body;
+  expect(b.velocity.y).toBeGreaterThan(0);
+  w.setGravity(false);
+  const position = { ...b.position };
+  for (let i = 0; i < 50; i++) w.step();
+  expect(b.position).toEqual(position);
+  expect(w.grab(position)).toBe(true);
+  w.move({ x: 610, y: 220 });
+  w.release();
+  for (let i = 0; i < 120; i++) w.step();
+  expect(b.position).toEqual({ x: 610, y: 220 });
+  expect(b.speed).toBe(0);
+  w.setGravity(true);
+  w.step();
+  expect(b.position.y).toBeGreaterThan(220);
+  expect(w.actors[1].body.isStatic).toBe(true);
+});
+
+import { Gestures } from "../src/gestures";
+import { initialPose, transform } from "../src/models";
+
+function hand(x: number, y: number, pinched = true) {
+  const landmarks = Array.from({ length: 21 }, () => ({ x, y }));
+  landmarks[0].y += 0.15;
+  landmarks[4].x += pinched ? 0.01 : 0.12;
+  return landmarks;
+}
+test("one pinch mirrors motion and releasing or losing tracking clears the baseline", () => {
+  const g = new Gestures();
+  expect(g.read([hand(0.6, 0.4, false)], 1, 0).count).toBe(0);
+  expect(g.read([hand(0.6, 0.4)], 1, 50).motion).toBeUndefined();
+  const { dx, dy } = g.read([hand(0.55, 0.35)], 1, 100).motion!;
+  expect(dx).toBeGreaterThan(0);
+  expect(dy).toBeLessThan(0);
+  const p = initialPose(0, 1);
+  const moved = transform(p, "Move", dx, dy);
+  expect(moved.x).toBeGreaterThan(0);
+  expect(moved.y).toBeLessThan(0);
+  const rotated = transform(p, "Rotate", dx, dy);
+  expect(rotated.yaw).toBeGreaterThan(p.yaw);
+  expect(rotated.pitch).toBeLessThan(p.pitch);
+  expect(transform(p, "Zoom", dx, dy).zoom).toBeGreaterThan(1);
+  expect(transform(p, "Zoom", dx, -dy).zoom).toBeLessThan(1);
+  expect(g.read([], 1, 150).count).toBe(0);
+  expect(g.read([hand(0.5, 0.4)], 1, 200).motion).toBeUndefined();
+  expect(g.read([hand(0.4, 0.4)], 1, 600).motion).toBeUndefined();
+});
+test("two pinches zoom and twist without jumps when the hand order changes", () => {
+  const g = new Gestures();
+  g.read([hand(0.4, 0.5)], 1, 0);
+  expect(
+    g.read([hand(0.4, 0.5), hand(0.6, 0.5)], 1, 50).motion,
+  ).toBeUndefined();
+  const m = g.read([hand(0.65, 0.45), hand(0.35, 0.55)], 1, 100).motion!;
+  expect(m.scale).toBeGreaterThan(1);
+  expect(m.twist).toBeGreaterThan(0);
+  expect(m.dx).toBeCloseTo(0);
+  const p = transform(initialPose(0, 1), "Move", m.dx, m.dy, m.scale, m.twist);
+  expect(p.roll).toBeLessThan(0);
+  expect(p.zoom).toBeGreaterThan(1);
+  expect(
+    g.read([hand(0.45, 0.5), hand(0.55, 0.5)], 1, 150).motion!.scale,
+  ).toBeLessThan(1);
+  expect(g.read([hand(0.45, 0.5)], 1, 200).motion).toBeUndefined();
+});

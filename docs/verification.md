@@ -76,3 +76,28 @@ The base run passed 10 tests and skipped three model cases. The model run passed
 On the synthetic pair.png fixture, a single prediction used Include points at (280, 160) and (370, 226) on the mug and an Exclude point at (400, 460) on the book. Mask IoU against Mug.png was 0.9842 for SAM 2 Base Plus, 0.9233 for SAM 2.1 Tiny and 0.9834 for SAM ViT-B. These values check the prompt path on one example. Extra clicks can change accuracy in either direction.
 
 The browser tests checked that the SAM request contained labels [1, 1, 0]. They also exercised Undo, Clear points, suggested box selection, Keep all and reopening a prepared object with two separate regions. Physics tests checked that either region could be picked and the gap stayed empty in box, hull and contour modes.
+
+## Dragging, 3D models and hand input
+
+Reproduce from the repository root after installing the locked dependencies and all three SAM checkpoints. The optional camera test uses a public [MediaPipe hand image](https://storage.googleapis.com/mediapipe-assets/right_hands.jpg) in a simulated video stream. It never opens a hardware camera.
+
+```sh
+(cd frontend && npm run hand-model && npm test && npm run build)
+curl -fsSL https://storage.googleapis.com/mediapipe-assets/right_hands.jpg -o /tmp/seg2sim-hands.jpg
+export OMP_NUM_THREADS=1 TEST_SAM=1 HAND_PHOTO=/tmp/seg2sim-hands.jpg
+export CHROME="$HOME/.cache/ms-playwright/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell"
+(cd backend && .venv/bin/pytest -q)
+(cd frontend && npm run e2e -- --workers=1 && npm run validate-glb)
+```
+
+For another Chromium installation, change CHROME or unset it to let Playwright use its default. Start with the two ports available so Playwright can manage the test services. Without HAND_PHOTO, Playwright skips the hand image case. The webcam model SHA-256 is `fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1`. The installer checks that value before replacing the local file.
+
+All 13 backend tests passed including actual CPU inference for Base Plus, Tiny and ViT-B. All 13 frontend unit tests passed. New tests cover an off-center grab, movement far outside the stage, locked neighbors under normal and reversed gravity, gravity-off placement, and resuming gravity. The lab keeps dynamic starting bodies and bypasses viewport correction to retain its original measurement method. No new full performance study was run.
+
+Gesture unit tests inject landmark coordinates to check translation directions, rotation, zoom in both directions, switching from one hand to two, order changes, release and tracking gaps. The simulated camera case exercises browser capture, the worker, local WebAssembly and actual model inference on a still photo. A physical camera and continuous human gestures were unavailable for testing.
+
+The production build passed. Vite flagged the size of the lazy 3D Studio bundle and ignored Lucide client directives. Starlette and upstream SAM 2 code continue to emit deprecation warnings.
+
+All 11 Chromium tests passed in the final run with both optional model checks and hand detection enabled. The offline reset check compares the canvas drawing buffer directly after resizing. The 390-pixel phone layouts for both workspaces fit without horizontal overflow. The test suite also verified camera permission denial and stopping the simulated camera.
+
+The Khronos glTF validator reported zero errors and zero warnings on both the [mug model](mug.glb) and [two-object playground](playground.glb). Informational messages flagged unused texture coordinates on the untextured sides and texture sizes that are not powers of two. The export checks confirmed the expected mesh counts, separate face and side primitives, and embedded textures.

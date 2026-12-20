@@ -1,0 +1,97 @@
+import { test, expect, type Page } from "@playwright/test";
+declare const process: { env: Record<string, string | undefined> };
+async function studio(page: Page) {
+  page.on("pageerror", (e) => console.error(e));
+  page.on("console", (m) => {
+    if (m.type() === "error") console.error(m.text().slice(-500));
+  });
+  await page.goto("/");
+  await page.getByText("3D Studio", { exact: true }).click();
+  await expect(page.getByLabel("3D viewport")).toBeVisible();
+}
+test("3D viewer, transforms, playground and portable model downloads", async ({
+  page,
+}) => {
+  test.setTimeout(75000);
+  await studio(page);
+  const view = page.getByLabel("3D viewport");
+  await page.waitForTimeout(600);
+  await expect(page.locator(".noGL")).toHaveCount(0);
+  await page.screenshot({ path: "/tmp/segstudio.png", fullPage: true });
+  const before = await view.screenshot(),
+    r = (await view.boundingBox())!;
+  await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(r.x + r.width * 0.68, r.y + r.height * 0.58, {
+    steps: 6,
+  });
+  await page.mouse.up();
+  expect((await view.screenshot()).equals(before)).toBe(false);
+  await page.mouse.wheel(0, -150);
+  await expect(page.locator(".poseRead")).not.toContainText("100%");
+  await page.getByText("Download GLB").click({ trial: true });
+  const download = async (name: string, file: string) => {
+    const task = page.waitForEvent("download");
+    await page.getByText(name, { exact: true }).click();
+    await (await task).saveAs("test-results/" + file + ".glb");
+  };
+  await download("Download GLB", "mug");
+  await page.getByText("Playground", { exact: true }).click();
+  await page.getByLabel("Environment").selectOption("Blueprint");
+  await page.screenshot({ path: "/tmp/segstage.png", fullPage: true });
+  await download("Export scene GLB", "playground");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: "/tmp/segphone.png", fullPage: true });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+});
+test("camera denial leaves the controls usable", async ({ page }) => {
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      throw new DOMException("blocked", "NotAllowedError");
+    };
+  });
+  await studio(page);
+  await page.getByText("Hand controls").click();
+  await expect(page.getByRole("alert")).toContainText("denied");
+  await expect(page.getByText("Download GLB")).toBeEnabled();
+});
+test("local CPU worker detects hands from a simulated camera and stops", async ({
+  page,
+}) => {
+  test.skip(!process.env.HAND_PHOTO);
+  test.setTimeout(60000);
+  await page.route("**/sample.jpg", (route) =>
+    route.fulfill({ path: process.env.HAND_PHOTO, contentType: "image/jpeg" }),
+  );
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      const image = new Image();
+      image.src = "/sample.jpg";
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const stream = canvas.captureStream(15);
+      const timer = setInterval(() => {
+        if (!stream.active) {
+          clearInterval(timer);
+          document.body.dataset.camera = "off";
+          return;
+        }
+        canvas.getContext("2d")!.drawImage(image, 0, 0);
+      }, 70);
+      return stream;
+    };
+  });
+  await studio(page);
+  await expect(page.locator("video")).toHaveCount(0);
+  await page.getByText("Hand controls").click();
+  await expect(page.locator(".feed [role=status]")).toHaveText(
+    /Ready to pinch|Pinching|Zoom & twist/,
+    { timeout: 25000 },
+  );
+  await page.getByText("Stop camera").click();
+  await expect(page.locator("body")).toHaveAttribute("data-camera", "off");
+});

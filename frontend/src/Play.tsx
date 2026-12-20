@@ -4,6 +4,10 @@ import {
   Pause,
   RotateCcw,
   ArrowDown,
+  Magnet,
+  LockKeyhole,
+  Unlock,
+  ChevronsDown,
   ArrowUp,
   Scan,
   SlidersHorizontal,
@@ -33,6 +37,9 @@ export function Sandbox({
   const ref = useRef<HTMLCanvasElement>(null);
   const world = useRef<World | null>(null);
   const [running, run] = useState(false),
+    [gravityOn, enableGravity] = useState(true),
+    [active, mark] = useState<number[]>([]),
+    [backdrop, changeBackdrop] = useState<"Photo" | "Grid" | "Paper">("Photo"),
     [up, reverse] = useState(false),
     [outlines, outline] = useState(false),
     [photo, compare] = useState<false | "Original" | "Background">(false);
@@ -44,10 +51,12 @@ export function Sandbox({
     scene.objects.map(() => ({ ...defaults })),
   );
   const [fallback, warn] = useState("");
-  const state = useRef({ photo, outlines });
-  state.current = { photo, outlines };
+  const state = useRef({ photo, outlines, backdrop });
+  state.current = { photo, outlines, backdrop };
   useEffect(() => {
     const w = new World(scene, mode, settings);
+    w.setGravity(gravityOn);
+    mark([]);
     world.current = w;
     warn(
       w.actors
@@ -100,7 +109,8 @@ export function Sandbox({
           0,
           0,
         );
-      else paint(ctx, w, images, state.current.outlines);
+      else
+        paint(ctx, w, images, state.current.outlines, state.current.backdrop);
       ctx.restore();
       elapsed += ms;
       frames++;
@@ -117,17 +127,31 @@ export function Sandbox({
   }, [scene, mode, settings]);
   function pause() {
     const w = world.current!;
-    w.release();
+    w.release(false);
     w.paused = !w.paused;
     run(!w.paused);
     compare(false);
   }
   function gravity() {
     const w = world.current!;
+    if (!w.gravityOn) return;
     w.reverse();
     reverse(w.engine.gravity.y < 0);
   }
+  function toggleGravity() {
+    const w = world.current!;
+    w.setGravity(!w.gravityOn);
+    enableGravity(w.gravityOn);
+    if (!w.gravityOn) {
+      w.paused = true;
+      run(false);
+    } else if (active.length && !photo) {
+      w.paused = false;
+      run(true);
+    }
+  }
   function reset() {
+    mark([]);
     world.current!.reset(mode, settings);
     run(false);
     reverse(false);
@@ -150,10 +174,11 @@ export function Sandbox({
           " ": pause,
           r: reset,
           g: gravity,
+          f: toggleGravity,
           d: () => outline((v) => !v),
         } as Record<string, () => void>
       )[e.key.toLowerCase()];
-      if (fn) {
+      if (fn && !(e.key === " " && !world.current?.gravityOn)) {
         e.preventDefault();
         fn();
       }
@@ -181,20 +206,22 @@ export function Sandbox({
               const w = world.current!;
               if (w.grab(pointer(e))) {
                 e.currentTarget.setPointerCapture(e.pointerId);
-                run(true);
+                run(w.gravityOn);
+                mark(w.actors.flatMap((_, i) => (w.isActive(i) ? [i] : [])));
                 pick(w.actors.findIndex((a) => a.body === w.drag!.bodyB));
               }
             }}
             onPointerMove={(e) => {
               if (e.isPrimary) world.current?.move(pointer(e));
             }}
-            onLostPointerCapture={() => world.current?.release()}
-            onPointerCancel={() => world.current?.release()}
+            onLostPointerCapture={() => world.current?.release(false)}
+            onPointerCancel={() => world.current?.release(false)}
             onPointerUp={() => world.current?.release()}
           />
           <span className="badge">
             <i className={running ? "green" : ""} />
-            {photo || (running ? "Playing" : "Paused")}
+            {photo ||
+              (!gravityOn ? "Gravity off" : running ? "Playing" : "Paused")}
           </span>
           <div className="overlay">
             <button
@@ -230,7 +257,7 @@ export function Sandbox({
           </div>
         </div>
         <div className="toolbar">
-          <button className="primary" onClick={pause}>
+          <button className="primary" disabled={!gravityOn} onClick={pause}>
             {running ? <Pause /> : <Play fill="currentColor" />}
             {running ? "Pause" : "Play"} <kbd>Space</kbd>
           </button>
@@ -240,11 +267,20 @@ export function Sandbox({
           </button>
           <b />
           <button
+            aria-pressed={!gravityOn}
+            className={!gravityOn ? "active" : ""}
+            onClick={toggleGravity}
+            title="Toggle gravity (F)"
+          >
+            <Magnet /> {gravityOn ? "Gravity on" : "Gravity off"}
+          </button>
+          <button
             className={up ? "active" : ""}
+            disabled={!gravityOn}
             onClick={gravity}
             title="Reverse gravity"
           >
-            {up ? <ArrowUp /> : <ArrowDown />}Gravity <kbd>G</kbd>
+            {up ? <ArrowUp /> : <ArrowDown />}Reverse <kbd>G</kbd>
           </button>
           <button
             className={outlines ? "active" : ""}
@@ -257,7 +293,9 @@ export function Sandbox({
         <footer>
           <span>
             <MousePointer2 />
-            Drag an object and release to throw
+            {gravityOn
+              ? "Drag to activate an object. Untouched objects stay fixed."
+              : "Drag to place. Objects stay where you release them."}
           </span>
           <span>
             <Activity />
@@ -294,15 +332,52 @@ export function Sandbox({
               >
                 <img src={o.sprite_url} />
                 {o.label}
-                <span>{settings[i].mass} kg</span>
+                <span>
+                  {active.includes(i) && gravityOn ? (
+                    <Unlock aria-label="Free" />
+                  ) : (
+                    <LockKeyhole aria-label="Fixed" />
+                  )}
+                  {settings[i].mass} kg
+                </span>
               </button>
             ))}
+            <button
+              className="outline full"
+              disabled={!gravityOn || active.length === scene.objects.length}
+              onClick={() => {
+                world.current!.releaseAll();
+                mark(scene.objects.map((_, i) => i));
+                compare(false);
+                run(true);
+              }}
+            >
+              <ChevronsDown />
+              Release all
+            </button>
+          </section>
+          <section>
+            <h4>Background</h4>
+            <div className="segmented">
+              {(["Photo", "Grid", "Paper"] as const).map((bg) => (
+                <button
+                  key={bg}
+                  aria-pressed={bg === backdrop}
+                  onClick={() => {
+                    compare(false);
+                    changeBackdrop(bg);
+                  }}
+                >
+                  {bg}
+                </button>
+              ))}
+            </div>
           </section>
           <section>
             <h4>Physical properties</h4>
             {(["mass", "friction", "restitution"] as const).map((k) => (
               <label key={k}>
-                {k}
+                {k.charAt(0).toUpperCase() + k.slice(1)}
                 <output>
                   {item[k]}
                   {k === "mass" ? " kg" : ""}
@@ -331,6 +406,7 @@ export function Sandbox({
             </h4>
             <div className="select">
               <select
+                aria-label="Collision shape"
                 value={mode}
                 onChange={(e) => shape(e.target.value as Mode)}
               >

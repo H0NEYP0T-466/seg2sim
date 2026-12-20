@@ -108,7 +108,7 @@ test("editor accepts differences, imported masks and single photo", async ({
     await page.getByText("Prepare scene").click();
     await page.getByText("Paused").waitFor();
     await page.getByTitle("Preview clean background").click();
-    await expect(page.getByText("Background", { exact: true })).toBeVisible();
+    await expect(page.locator(".badge")).toHaveText("Background");
     await page.getByTitle("Preview clean background").click();
     await page.setViewportSize({ width: 710, height: 950 });
     await page.keyboard.press("d");
@@ -116,18 +116,27 @@ test("editor accepts differences, imported masks and single photo", async ({
     await page.setViewportSize({ width: 1360, height: 900 });
   }
   await page.context().setOffline(true);
-  const initial = await page.locator("canvas").screenshot();
+  // Compare the actual drawing buffer after resize, excluding hover states
+  // of the floating toolbar and the playback status badge.
+  const scene = page.getByLabel("Physics scene");
+  const pixels = () =>
+    scene.evaluate((el: HTMLCanvasElement) => el.toDataURL());
+  await expect
+    .poll(() =>
+      scene.evaluate(
+        (el: HTMLCanvasElement) =>
+          el.width === Math.round(el.clientWidth * devicePixelRatio) &&
+          el.height === Math.round(el.clientHeight * devicePixelRatio),
+      ),
+    )
+    .toBe(true);
+  const initial = await pixels();
+  await page.getByText("Release all").click();
+  await expect.poll(async () => (await pixels()) !== initial).toBe(true);
   await page.keyboard.press("Space");
-  await page.waitForTimeout(900);
-  await page.keyboard.press("Space");
-  expect((await page.locator("canvas").screenshot()).equals(initial)).toBe(
-    false,
-  );
+  await expect(page.locator(".badge")).toHaveText("Paused");
   await page.keyboard.press("r");
-  await page.waitForTimeout(100);
-  expect((await page.locator("canvas").screenshot()).equals(initial)).toBe(
-    true,
-  );
+  await expect.poll(async () => (await pixels()) === initial).toBe(true);
   expect(errors).toEqual([]);
 });
 test("capture first mug and book contact", async ({ page }) => {
@@ -144,7 +153,7 @@ test("capture first mug and book contact", async ({ page }) => {
       ).json();
       const images = await assets(scene);
       const w = new World(scene.manifest, mode);
-      w.paused = false;
+      w.releaseAll();
       for (let i = 0; i < 140; i++) {
         w.step();
         if (
@@ -406,4 +415,35 @@ test("multi-point editing, region review and compound preparation", async ({
   await page.reload();
   await page.getByText("Paused").waitFor();
   await expect(page.locator(".row")).toHaveCount(1);
+});
+
+test("zero gravity places one object and keeps the other locked", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByText("Paused").waitFor();
+  await page.getByTitle("Toggle gravity (F)").click();
+  const c = page.getByLabel("Physics scene");
+  const r = (await c.boundingBox())!;
+  const start = await c.screenshot();
+  await page.mouse.move(r.x + r.width * 0.32, r.y + r.height * 0.31);
+  await page.mouse.down();
+  await page.mouse.move(r.x + r.width * 1.4, r.y - 100, { steps: 8 });
+  await page.mouse.up();
+  const placed = await c.screenshot();
+  expect(placed.equals(start)).toBe(false);
+  await page.waitForTimeout(400);
+  expect((await c.screenshot()).equals(placed)).toBe(true);
+  await page.keyboard.press("f");
+  await expect(page.getByLabel("Free", { exact: true })).toHaveCount(1);
+  await expect(page.getByLabel("Fixed", { exact: true })).toHaveCount(1);
+  await page.waitForTimeout(500);
+  expect((await c.screenshot()).equals(placed)).toBe(false);
+  await page.keyboard.press("r");
+  await expect(page.getByLabel("Fixed", { exact: true })).toHaveCount(2);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: "/tmp/seg2phone.png", fullPage: true });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
 });
