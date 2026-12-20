@@ -8,26 +8,22 @@ Turn objects from photos into an interactive 2D physics scene or textured 3D mod
 
 ## Run locally
 
-Tested on Linux with Python 3.12.13, uv 0.11.31, Node 22.23.1 and npm 10.9.8. Run from the repository root. Install once with internet access.
+From the project root, start FastAPI and Vite in one terminal.
+
+```sh
+make start
+```
+
+Open [Seg2Sim](http://127.0.0.1:5173/). Press Ctrl+C once to stop both servers. Startup uses the local Python environment and frontend packages. It works offline after installation.
+
+On a fresh machine run `make install` once first. It installs the locked packages, all three SAM checkpoints and the hand tracker. Tested on Linux with Bash, Make, curl, Python 3.12.13, uv 0.11.31, Node 22.23.1 and npm 10.9.8. For a lightweight setup without SAM, use the following instead of `make install`.
 
 ```sh
 (cd backend && uv sync --locked --python 3.12)
-(cd frontend && npm ci && npm run hand-model && npx playwright install chromium)
+(cd frontend && npm ci && npm run hand-model)
 ```
 
-Chromium installation is only needed for automated browser tests. In two terminals start the local services. No internet access or model download is required after setup.
-
-```sh
-cd backend
-.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
-```
-
-```sh
-cd frontend
-npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
-```
-
-Visit http://127.0.0.1:5173/ for the synthetic mug and book example. Bookmark the resulting URL including the hash to reopen that prepared scene. The root URL creates a fresh example. Keep both servers local. Uploaded photos, masks and immutable assets accumulate under ignored `data/<scene id>/`. There is no authentication or automatic cleanup. Stop the API before removing unwanted scene directories.
+The root URL opens the synthetic mug and book example. Bookmark the resulting URL including the hash to reopen that prepared scene. The root URL creates a fresh example. Keep both servers local. Uploaded photos, masks and immutable assets accumulate under ignored `data/<scene id>/`. There is no authentication or automatic cleanup. Stop the API before removing unwanted scene directories.
 
 ## Controls
 
@@ -121,6 +117,8 @@ Clients that previously used `method=sam2` for Tiny should now request `method=s
 For a mask prompt pass `{"type":"mask","mask_id":"…"}` with a candidate from the same scene, including drafts uploaded via /masks/import?seed=true. Model, checkpoint and prompt are included in cache keys. See http://127.0.0.1:8000/docs. To refresh the generated client schema run `cd frontend && npm run types` with the API running.
 
 ## Verify
+
+Use `make test` for the default backend and frontend unit tests, and `make build` for a production frontend build. Install Chromium once with `cd frontend && npx playwright install chromium` for the browser checks.
 
 ```sh
 (cd backend && .venv/bin/pytest -q)

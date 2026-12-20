@@ -1,31 +1,21 @@
 Seg2Sim
-Open two terminals and keep both running.
 
-Terminal 1 — FastAPI backend
-cd ~/Projects/FAST_API/seg2sim/backend
-source .venv/bin/activate
-uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+cd ~/Projects/FAST_API/seg2sim
+make start
 
-Terminal 2 — React frontend
-cd ~/Projects/FAST_API/seg2sim/frontend
-npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
+Open http://127.0.0.1:5173/
+Press Ctrl+C once to stop both servers.
 
-Open in your browser
-App           http://127.0.0.1:5173/
+On a fresh machine, run make install once before make start.
+This installs the dependencies and downloads all three SAM models and the hand tracker.
+
 API docs      http://127.0.0.1:8000/docs
 SAM status    http://127.0.0.1:8000/api/health
-
-To stop Seg2Sim, press Ctrl+C in each terminal.
 
 Open New scene and upload a photo. Original SAM 2 Base Plus is the default.
 For a smaller model, choose SAM 2.1 Hiera Tiny in the model selector.
 Choose Point, Box or Mask. The first prompt encodes the image on CPU.
 Loaded model status    http://127.0.0.1:8000/api/models
-
-Only if reinstalling the SAM dependencies and weights
-cd ~/Projects/FAST_API/seg2sim/backend
-SAM2_BUILD_CUDA=0 uv sync --locked --extra sam2
-.venv/bin/python download_sam.py all
 
 Point tool
 Click several times to include parts of one object.
@@ -54,8 +44,3 @@ In Zoom, move up to enlarge or down to shrink. Open your fingers to release.
 Pinch with both hands to spread, squeeze, twist or move the selected object.
 Stop camera ends tracking. The browser processes video locally.
 Use Chromium with WebGL 2 on 127.0.0.1 or localhost.
-
-Only for a fresh frontend install or to restore the hand model
-cd ~/Projects/FAST_API/seg2sim/frontend
-npm ci
-npm run hand-model
