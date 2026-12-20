@@ -39,6 +39,9 @@ Download GLB saves the selected model. Export scene GLB saves the playground.
 
 Webcam
 In 3D Studio, select Hand controls and allow camera access in your browser.
+White fingertip markers mean tracked. Green means the pinch is active.
+If markers stay white, increase Pinch sensitivity. Lower it for accidental grabs.
+If there are no markers, center your whole hand and move back a little.
 Choose Move, Rotate or Zoom. Pinch thumb and index finger and move your hand.
 In Zoom, move up to enlarge or down to shrink. Open your fingers to release.
 Pinch with both hands to spread, squeeze, twist or move the selected object.

@@ -1040,3 +1040,33 @@ h4 svg {
     animation: none;
   }
 }
+.pinchTuning {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pinchTuning label {
+  flex: 1;
+  margin: 0;
+}
+.pinchTuning input[type="range"] {
+  margin: 3px 0 0;
+}
+.pinchTuning button {
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+}
+.feedPanel > div:last-child {
+  min-width: 0;
+  flex: 1;
+}
+@media (max-width: 560px) {
+  .feedPanel {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .feed {
+    width: min(180px, 100%);
+    align-self: center;
+  }
+}

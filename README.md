@@ -56,6 +56,8 @@ Meshes are generated locally. The browser traces the sprite alpha, including hol
 3. With both hands pinched, move the midpoint to translate, spread or squeeze to zoom, and twist to roll. Keep hands apart and visible to reduce tracking loss.
 4. **Stop camera**, switching tabs in the app or hiding the browser tab ends capture. Camera access is optional. If access was denied, allow it in site settings and try again.
 
+**If a pinch is missed**, check the camera preview. White circles mean the hand is visible. They turn green for an active pinch. If they stay white when your fingertips touch, raise **Pinch sensitivity** from 50% in small steps. Lower it for accidental grabs. The browser remembers the setting and **Default** restores 50%. If there are no circles, move back slightly and keep the wrist and fingertips in frame.
+
 The [MediaPipe Hand Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker/web_js) runs in a browser worker using the CPU. The app requests video only and passes frames directly to that worker. It does not record them or send them to FastAPI. Gesture detection uses distances relative to palm size and smooths pinches. Slow processing or obscured fingers can interrupt a gesture. No training or cloud inference is required. Run `npm run hand-model` from frontend to fetch or verify the [version 1 model](https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task) in `frontend/public/hand/` before building. The public directory points to `fixtures/`. The runtime and font come from the locked npm packages.
 
 ## Bring a photo

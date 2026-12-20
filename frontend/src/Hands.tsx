@@ -1,7 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import { Camera, CameraOff } from "lucide-react";
-import { Gestures, type Motion, type Point } from "./gestures";
+import {
+  Gestures,
+  defaultSensitivity,
+  type Motion,
+  type Point,
+} from "./gestures";
 
+const preference = "seg2sim.pinchSensitivity";
+function savedSensitivity() {
+  const value = Number(localStorage.getItem(preference) ?? defaultSensitivity);
+  return Number.isFinite(value) && value >= 0 && value <= 100
+    ? value
+    : defaultSensitivity;
+}
 export function Hands({
   onMotion,
   tool,
@@ -12,6 +24,13 @@ export function Hands({
   const [enabled, toggle] = useState(false);
   const [error, fail] = useState("");
   const [status, report] = useState("");
+  const [sensitivity, setSensitivity] = useState(savedSensitivity);
+  const threshold = useRef(sensitivity);
+  function tune(value: number) {
+    setSensitivity(value);
+    threshold.current = value;
+    localStorage.setItem(preference, String(value));
+  }
   const video = useRef<HTMLVideoElement>(null);
   const overlay = useRef<HTMLCanvasElement>(null);
   const handler = useRef(onMotion);
@@ -49,7 +68,7 @@ export function Hands({
         busy ||
         source.readyState < 2 ||
         source.currentTime === last ||
-        t - sent < 50
+        t - sent < 32
       )
         return;
       busy = true;
@@ -128,10 +147,11 @@ export function Hands({
           }
           busy = false;
           const hands = data.hands || [];
-          const { count, motion } = gestures.read(
+          const { count, active, motion } = gestures.read(
             hands,
             canvas.width / canvas.height,
-            performance.now(),
+            sent,
+            threshold.current,
           );
           if (motion) handler.current(motion, count);
           report(
@@ -144,9 +164,13 @@ export function Hands({
                   : "Show your hand",
           );
           ctx.clearRect(0, 0, canvas.width, canvas.height);
-          ctx.strokeStyle = count ? "#50ffbf" : "white";
           ctx.lineWidth = 4;
-          for (const hand of hands) {
+          hands.forEach((hand, index) => {
+            ctx.strokeStyle = active[index] ? "#50ffbf" : "white";
+            ctx.beginPath();
+            ctx.moveTo(hand[4].x * canvas.width, hand[4].y * canvas.height);
+            ctx.lineTo(hand[8].x * canvas.width, hand[8].y * canvas.height);
+            ctx.stroke();
             for (const i of [4, 8]) {
               ctx.beginPath();
               ctx.arc(
@@ -158,7 +182,7 @@ export function Hands({
               );
               ctx.stroke();
             }
-          }
+          });
         };
         worker.postMessage({});
       } catch {
@@ -199,6 +223,30 @@ export function Hands({
           </div>
           <div>
             <h4>Control the selected object</h4>
+            <div className="pinchTuning">
+              <label>
+                Pinch sensitivity <output>{sensitivity}%</output>
+                <input
+                  aria-label="Pinch sensitivity"
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="5"
+                  value={sensitivity}
+                  onChange={(e) => tune(+e.target.value)}
+                />
+              </label>
+              <button
+                onClick={() => tune(defaultSensitivity)}
+                disabled={sensitivity === defaultSensitivity}
+              >
+                Default
+              </button>
+            </div>
+            <p>
+              Green means pinched. Raise sensitivity for missed pinches or lower
+              it for accidental grabs.
+            </p>
             <p>
               Pinch thumb and index finger to {tool.toLowerCase()}
               {tool === "Zoom" ? " by moving up or down" : ""}. Open to let go.

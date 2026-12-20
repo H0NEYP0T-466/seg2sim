@@ -244,3 +244,53 @@ test("two pinches zoom and twist without jumps when the hand order changes", () 
   ).toBeLessThan(1);
   expect(g.read([hand(0.45, 0.5)], 1, 200).motion).toBeUndefined();
 });
+
+function gapHand(x: number, ratio: number) {
+  const points = hand(x, 0.45);
+  points[4].x = x + 0.15 * ratio;
+  points[3] = { ...points[4] };
+  return points;
+}
+test("pinch sensitivity and pad contact handle tips that do not quite meet", () => {
+  const close = gapHand(0.4, 0.38);
+  expect(new Gestures().read([close], 1, 0).count).toBe(1);
+  expect(new Gestures().read([close], 1, 0, 0).count).toBe(0);
+  const angled = gapHand(0.4, 0.5);
+  expect(new Gestures().read([angled], 1, 0).count).toBe(0);
+  expect(new Gestures().read([angled], 1, 0, 90).count).toBe(1);
+  angled[7].x += 0.045;
+  expect(new Gestures().read([angled], 1, 0).count).toBe(1);
+  expect(new Gestures().read([gapHand(0.4, 1)], 1, 0, 100).count).toBe(0);
+});
+test("a foreshortened palm can use wrist to side knuckle as a reference", () => {
+  const tilted = gapHand(0.5, 0.38);
+  tilted[9].y += 0.09;
+  tilted[17].y += 0.095;
+  tilted[5].y += 0.085;
+  tilted[5].x += 0.015;
+  tilted[17].x -= 0.015;
+  tilted[0].x += 0.15;
+  tilted[9].x += 0.15;
+  expect(new Gestures().read([tilted], 1, 0).count).toBe(1);
+});
+test("brief tracking loss retains pinch tolerance but freezes motion and rebases on return", () => {
+  const g = new Gestures();
+  expect(g.read([gapHand(0.4, 0.35)], 1, 0).count).toBe(1);
+  expect(g.read([], 1, 50).motion).toBeUndefined();
+  const returned = g.read([gapHand(0.52, 0.52)], 1, 100);
+  expect(returned.count).toBe(1);
+  expect(returned.motion).toBeUndefined();
+  expect(g.read([gapHand(0.55, 0.52)], 1, 150).motion?.dx).toBeLessThan(0);
+  expect(g.read([gapHand(0.55, 0.8)], 1, 200).count).toBe(0);
+  expect(g.read([gapHand(0.55, 0.52)], 1, 250).count).toBe(0);
+  g.read([gapHand(0.55, 0.25)], 1, 300);
+  expect(g.read([gapHand(0.55, 0.52)], 1, 700).count).toBe(0);
+});
+test("a held pinch never widens the start threshold on the other hand", () => {
+  const g = new Gestures();
+  const held = gapHand(0.25, 0.32),
+    open = gapHand(0.75, 0.52);
+  expect(g.read([held, open], 1, 0).active).toEqual([true, false]);
+  expect(g.read([open, held], 1, 60).active).toEqual([false, true]);
+  expect(g.read([open], 1, 120).count).toBe(0);
+});

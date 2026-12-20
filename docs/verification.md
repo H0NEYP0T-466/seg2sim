@@ -101,3 +101,21 @@ The production build passed. Vite flagged the size of the lazy 3D Studio bundle 
 All 11 Chromium tests passed in the final run with both optional model checks and hand detection enabled. The offline reset check compares the canvas drawing buffer directly after resizing. The 390-pixel phone layouts for both workspaces fit without horizontal overflow. The test suite also verified camera permission denial and stopping the simulated camera.
 
 The Khronos glTF validator reported zero errors and zero warnings on both the [mug model](mug.glb) and [two-object playground](playground.glb). Informational messages flagged unused texture coordinates on the untextured sides and texture sizes that are not powers of two. The export checks confirmed the expected mesh counts, separate face and side primitives, and embedded textures.
+
+## Pinch detection follow-up
+
+The browser test uses a simulated camera with real MediaPipe inference. It uses the open-hand image above and [OK Sign.jpg by Steven H. Keys](https://commons.wikimedia.org/wiki/File:OK_Sign.jpg) ([CC BY 2.5](https://creativecommons.org/licenses/by/2.5/)). The test moves the latter image horizontally in the simulated stream. Neither photo is stored in the repository.
+
+Run from frontend with CHROME and HAND_PHOTO set as above.
+
+```sh
+curl -fsSL https://upload.wikimedia.org/wikipedia/commons/1/19/OK_Sign.jpg -o /tmp/seg2sim-pinch.jpg
+export PINCH_PHOTO=/tmp/seg2sim-pinch.jpg
+npm test
+npm run build
+npm run e2e -- studio.spec.ts --workers=1
+```
+
+Before the framing retry, the CPU detector returned no hand for the close-up pinch. After two misses the worker now tries adding a margin on the next frame, then maps landmarks back to the original camera coordinates. It continues with one inference per frame. The gesture logic checks both tips and estimated finger pads. It remembers each hand's pinch threshold for up to 300 ms through a detection gap and resets the movement baseline when tracking resumes.
+
+All 17 unit tests, four Studio browser tests and the production build passed. The open-hand image produced a released state. At default sensitivity the close-up pinch engaged and moving it rotated the model by more than 10 degrees in the expected direction. The browser retained the slider value through reload and restored the default on request. These checks cover specific fixtures and simulated motion. Live webcam accuracy was not measured.

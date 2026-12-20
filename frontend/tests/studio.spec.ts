@@ -57,13 +57,9 @@ test("camera denial leaves the controls usable", async ({ page }) => {
   await expect(page.getByRole("alert")).toContainText("denied");
   await expect(page.getByText("Download GLB")).toBeEnabled();
 });
-test("local CPU worker detects hands from a simulated camera and stops", async ({
-  page,
-}) => {
-  test.skip(!process.env.HAND_PHOTO);
-  test.setTimeout(60000);
+async function simulatedCamera(page: Page, photo: string) {
   await page.route("**/sample.jpg", (route) =>
-    route.fulfill({ path: process.env.HAND_PHOTO, contentType: "image/jpeg" }),
+    route.fulfill({ path: photo, contentType: "image/jpeg" }),
   );
   await page.addInitScript(() => {
     navigator.mediaDevices.getUserMedia = async () => {
@@ -74,13 +70,19 @@ test("local CPU worker detects hands from a simulated camera and stops", async (
       canvas.width = image.width;
       canvas.height = image.height;
       const stream = canvas.captureStream(15);
+      let offset = 0;
       const timer = setInterval(() => {
         if (!stream.active) {
           clearInterval(timer);
           document.body.dataset.camera = "off";
           return;
         }
-        canvas.getContext("2d")!.drawImage(image, 0, 0);
+        if (document.body.dataset.slide)
+          offset = Math.min(offset + 3, image.width * 0.08);
+        const ctx = canvas.getContext("2d")!;
+        ctx.fillStyle = "#555";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(image, offset, 0);
       }, 70);
       return stream;
     };
@@ -88,10 +90,56 @@ test("local CPU worker detects hands from a simulated camera and stops", async (
   await studio(page);
   await expect(page.locator("video")).toHaveCount(0);
   await page.getByText("Hand controls").click();
+}
+test("open hands stay released and the local camera stops", async ({
+  page,
+}) => {
+  test.skip(!process.env.HAND_PHOTO);
+  test.setTimeout(60000);
+  await simulatedCamera(page, process.env.HAND_PHOTO!);
   await expect(page.locator(".feed [role=status]")).toHaveText(
-    /Ready to pinch|Pinching|Zoom & twist/,
+    "Ready to pinch",
     { timeout: 25000 },
   );
   await page.getByText("Stop camera").click();
   await expect(page.locator("body")).toHaveAttribute("data-camera", "off");
+});
+test("touching fingertips engage the pinch and sensitivity is remembered", async ({
+  page,
+}) => {
+  test.skip(!process.env.PINCH_PHOTO);
+  test.setTimeout(60000);
+  await simulatedCamera(page, process.env.PINCH_PHOTO!);
+  await expect(page.locator(".feed [role=status]")).toHaveText("Pinching", {
+    timeout: 25000,
+  });
+  // Slide the actual camera image to the right. The mirrored preview should
+  // rotate the model left, with enough movement to rule out small jitter.
+  const yaw = () =>
+    page
+      .locator(".poseRead")
+      .evaluate((el) => Number(el.textContent?.match(/(-?\d+)°/)?.[1]));
+  const start = await yaw();
+  await page.evaluate(() => {
+    document.body.dataset.slide = "yes";
+  });
+  await expect.poll(yaw, { timeout: 12000 }).toBeLessThan(start - 10);
+  await expect(page.locator(".feed [role=status]")).toHaveText("Pinching");
+  const slider = page.getByRole("slider", { name: "Pinch sensitivity" });
+  await expect(slider).toHaveValue("50");
+  await slider.press("ArrowRight");
+  await expect(slider).toHaveValue("55");
+  await page.screenshot({ path: "/tmp/seg-pinch-desktop.png", fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: "/tmp/seg-pinch-mobile.png", fullPage: true });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+  await page.reload();
+  await page.getByText("3D Studio", { exact: true }).click();
+  await page.getByText("Hand controls").click();
+  await expect(slider).toHaveValue("55");
+  await page.getByRole("button", { name: "Default", exact: true }).click();
+  await expect(slider).toHaveValue("50");
+  await page.getByText("Stop camera").click();
 });
