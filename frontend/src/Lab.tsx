@@ -168,7 +168,10 @@ export function Lab({ scene, images }: { scene: Manifest; images: Images }) {
                   disabled={!!progress}
                   onClick={() =>
                     scene.objects.forEach((o) =>
-                      reference(o.id, "/ref-" + o.label + ".png"),
+                      reference(
+                        o.id,
+                        import.meta.env.BASE_URL + "ref-" + o.label + ".png",
+                      ),
                     )
                   }
                 >

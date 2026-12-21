@@ -61,7 +61,7 @@ self.onmessage = async ({
         {
           baseOptions: {
             modelAssetPath: new URL(
-              "/hand/hand_landmarker.task",
+              import.meta.env.BASE_URL + "hand/hand_landmarker.task",
               self.location.href,
             ).href,
             delegate: "CPU",

@@ -32,7 +32,7 @@ export function Sandbox({
   scene: Manifest;
   images: Images;
   original: string;
-  edit: () => void;
+  edit?: () => void;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const world = useRef<World | null>(null);
@@ -322,7 +322,7 @@ export function Sandbox({
           <section>
             <h4>
               Scene objects <small>{scene.objects.length}</small>
-              <button onClick={edit}>Edit masks</button>
+              {edit && <button onClick={edit}>Edit masks</button>}
             </h4>
             {scene.objects.map((o, i) => (
               <button

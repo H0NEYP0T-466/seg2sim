@@ -33,7 +33,7 @@ export default function Studio({
 }: {
   scene: Manifest;
   images: Images;
-  edit: () => void;
+  edit?: () => void;
 }) {
   const [all, together] = useState(false);
   const [selected, pick] = useState(0);
@@ -249,7 +249,7 @@ export default function Studio({
         <section>
           <h4>
             Models <small>{scene.objects.length}</small>
-            <button onClick={edit}>Edit masks</button>
+            {edit && <button onClick={edit}>Edit masks</button>}
           </h4>
           {scene.objects.map((o, i) => (
             <button
