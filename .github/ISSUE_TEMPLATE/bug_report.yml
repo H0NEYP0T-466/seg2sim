@@ -1,0 +1,70 @@
+name: Bug report
+description: Report a reproducible problem
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "Use the mug and book when possible. Send security concerns through the [private reporting instructions](https://github.com/H0NEYP0T-466/seg2sim/security/policy)."
+  - type: input
+    id: summary
+    attributes:
+      label: Summary
+      placeholder: The mug floats above the book when I use the hull
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the hosted mug and book example.
+        2. Choose a collision shape.
+        3. Drag and release the mug.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include OS, browser version, Pages or local build, commit, runtime versions and selected model if applicable.
+    validations:
+      required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity
+      options:
+        - Cosmetic issue
+        - Workaround available
+        - Blocks a workflow
+        - Crash or data loss
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      description: Redact tokens and personal details before posting.
+      render: shell
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots or recording
+      description: Only share media you have permission to publish.
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context

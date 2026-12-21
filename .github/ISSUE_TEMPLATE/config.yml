@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a vulnerability privately
+    url: https://github.com/H0NEYP0T-466/seg2sim/security/policy
+    about: Use the security policy to contact the maintainer directly.
+  - name: Setup and usage guide
+    url: https://github.com/H0NEYP0T-466/seg2sim/blob/master/docs/guide.md
+    about: Check model setup, controls, photo alignment and local verification.
