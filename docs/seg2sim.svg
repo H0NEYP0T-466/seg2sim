@@ -1,70 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1280 400" width="1280" height="400" role="img" aria-labelledby="title desc">
-  <title id="title">Seg2Sim — From pixels to physics</title>
-  <desc id="desc">A glossy orange mug drops toward a blue physics book. A mint polygon follows its outline, a golden star trails a dotted arc, and a pointer grabs the handle.</desc>
-  <defs>
-    <linearGradient id="night" x2="1" y2=".28"><stop stop-color="#080e21"/><stop offset=".5" stop-color="#141d39"/><stop offset="1" stop-color="#0a1027"/></linearGradient>
-    <radialGradient id="pool"><stop stop-color="#384fa6"/><stop offset="1" stop-color="#16214b" stop-opacity="0"/></radialGradient>
-    <linearGradient id="edge" x2=".7" y2="1"><stop stop-color="#fffbd2"/><stop offset=".43" stop-color="#ffb158"/><stop offset="1" stop-color="#e04919"/></linearGradient>
-    <linearGradient id="ceramic"><stop stop-color="#d74016"/><stop offset=".09" stop-color="#ff7b2d"/><stop offset=".21" stop-color="#ffab57"/><stop offset=".37" stop-color="#ff7827"/><stop offset=".7" stop-color="#f0521a"/><stop offset=".94" stop-color="#b32817"/><stop offset="1" stop-color="#ed511c"/></linearGradient>
-    <linearGradient id="shade" x2="0" y2="1"><stop stop-color="#ff7a34" stop-opacity="0"/><stop offset=".83" stop-color="#c01c08" stop-opacity="0"/><stop offset="1" stop-color="#9e2914" stop-opacity=".82"/></linearGradient>
-    <linearGradient id="book" x2="0" y2="1"><stop stop-color="#658bff"/><stop offset=".1" stop-color="#3e64e6"/><stop offset=".62" stop-color="#243ba2"/><stop offset="1" stop-color="#0f206d"/></linearGradient>
-    <linearGradient id="gold" x2=".5" y2="1"><stop stop-color="#fff4a8"/><stop offset=".55" stop-color="#ffce3f"/><stop offset="1" stop-color="#ff8717"/></linearGradient>
-    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M0 32V0H32" stroke="#93acff" stroke-opacity=".14" fill="none"/></pattern>
-    <pattern id="pins" width="128" height="128" patternUnits="userSpaceOnUse"><path d="M0 5V0H5M123 0h5v5M0 123v5h5M123 128h5v-5" stroke="#a2b2fc" stroke-opacity=".32" fill="none"/></pattern>
-    <path id="body" d="M-100-68Q-101-54 0-52T100-68L97 51Q95 92 56 95Q0 100-56 95Q-95 92-97 51Z"/>
-    <circle id="node" r="4.3" stroke="#70ffda" stroke-width="2.3" fill="#102847"/>
-    <clipPath id="round"><rect width="1280" height="400" rx="22"/></clipPath>
-  </defs>
-  <g clip-path="url(#round)">
-    <rect width="1280" height="400" fill="url(#night)"/>
-    <ellipse cx="957" cy="199" rx="530" ry="340" fill="url(#pool)"/>
-    <path d="M0 0H1280V400H0Z" fill="url(#grid)"/>
-    <path d="M0 0H1280V400H0Z" fill="url(#pins)"/>
-    <g font-family="Arial,Helvetica,sans-serif">
-      <g transform="translate(68 73)" fill="none" stroke="#68efce" stroke-width="3" stroke-linejoin="round"><path d="M0 6 13 0 26 6 13 13ZM0 6V21L13 28 26 21V6M13 13V28"/></g>
-      <text x="110" y="94" font-family="monospace" font-size="17" fill="#9ae9dc" letter-spacing="3.3">COMPUTER VISION LAB</text>
-      <text x="59" y="221" font-size="124" letter-spacing="-7" font-weight="900" fill="#f6f8ff">Seg<tspan fill="#70f3d1">2</tspan>Sim</text>
-      <text x="69" y="281" font-size="33" letter-spacing="-.7" fill="#d6e0fe">From pixels to physics.</text>
-      <g transform="translate(70 332)" fill="#a4b9e6" font-size="16" font-family="monospace" letter-spacing="1.4">
-        <text>SEGMENT</text><text x="140">SIMULATE</text><text x="291">EXPORT</text>
-        <path d="M91-6h28l-6-5m6 5-6 5m78-5m39 0h30l-6-5m6 5-6 5" stroke="#68efce" stroke-width="2" fill="none"/>
-      </g>
-    </g>
-    <path d="M583 267Q701 38 837 208T1116 107" stroke="#94b9fb" stroke-width="2" stroke-dasharray="4 9" fill="none" opacity=".75"/>
-    <g fill="#b0c3fa"><circle cx="583" cy="267" r="4"/><circle cx="708" cy="136" r="4"/><circle cx="782" cy="155" r="4"/></g>
-    <g transform="translate(1140 111) rotate(16)">
-      <path d="M0-61 18-20 64-16 29 14 38 59 0 34-39 59-30 14-64-16-18-20Z" fill="#c15c14" transform="translate(0 6)"/>
-      <path d="M0-61 18-20 64-16 29 14 38 59 0 34-39 59-30 14-64-16-18-20Z" fill="url(#gold)" stroke="#ffe488" stroke-width="2"/>
-      <path d="M-51-12-16-15 0-50" fill="none" stroke="#fff4c2" stroke-width="3.5"/>
-    </g>
-    <g transform="translate(918 330) rotate(-5)">
-      <ellipse ry="27" rx="256" cy="31" fill="#03081e" opacity=".56"/>
-      <rect x="-236" y="-30" width="478" height="65" rx="12" fill="#0b1950"/>
-      <rect x="-236" y="-34" width="478" height="65" rx="12" fill="url(#book)" stroke="#668aff" stroke-width="2"/>
-      <path d="M-217-33V30m6-63V30M208-33V30m6-63V30" stroke="#ffce68" stroke-width="2"/>
-      <text y="8" text-anchor="middle" font-family="Georgia,serif" font-size="32" letter-spacing="2" fill="#fff3d0">Applied Physics</text>
-      <path d="m-168 0 7-7 7 7-7 7Z M154 0l7-7 7 7-7 7Z" fill="#ffdc84"/>
-    </g>
-    <g transform="translate(889 151) rotate(15)">
-      <path d="M88-32Q153-47 153 9Q154 59 92 48" stroke="#a82a12" stroke-width="29" fill="none"/>
-      <path d="M88-34Q153-49 153 7Q154 57 92 46" stroke="url(#edge)" stroke-width="21" fill="none"/>
-      <use xlink:href="#body" fill="url(#ceramic)"/><use xlink:href="#body" fill="url(#shade)"/>
-      <ellipse cy="-68" rx="100" ry="17" fill="url(#edge)"/><ellipse cy="-68" rx="93" ry="12" fill="#7f2610"/>
-      <ellipse cy="-65" rx="84" ry="8.1" fill="#391a1c"/>
-      <path d="M-83-43V49Q-83 69-68 78" fill="none" stroke="#fff4ba" stroke-linecap="round" stroke-width="5" opacity=".36"/>
-      <g transform="translate(-4 15)" fill="#fff8e4">
-        <path d="M0-39Q9-39 15-30Q35-32 34-14Q48 0 34 13Q34 31 15 30Q0 47-15 30Q-34 31-34 13Q-48 0-34-14Q-35-32-15-30Q-9-39 0-39Z"/>
-        <circle r="18" fill="#ffb628"/><circle r="13" fill="#ffc434"/>
-      </g>
-      <g stroke="#70ffda" stroke-width="2.5" fill="none">
-        <path d="M-109-74-71-88 17-93 86-85 109-73 109-52 145-48 171-21 173 22 152 52 104 65 88 91 57 105-53 105-87 94-106 67Z"/>
-        <path d="M-129-64v-43h46M126-84v-23H83M-129 78v45h46M129 88v35H83" stroke-opacity=".62" stroke-width="1.6"/>
-      </g>
-      <use xlink:href="#node" x="-109" y="-74"/><use xlink:href="#node" x="17" y="-93"/><use xlink:href="#node" x="109" y="-73"/>
-      <use xlink:href="#node" x="109" y="-52"/><use xlink:href="#node" x="171" y="-21"/><use xlink:href="#node" x="152" y="52"/>
-      <use xlink:href="#node" x="104" y="65"/><use xlink:href="#node" x="57" y="105"/><use xlink:href="#node" x="-53" y="105"/><use xlink:href="#node" x="-106" y="67"/>
-    </g>
-    <path d="M1030 196l9 55 13-16 14 22 11-7-14-22 22-3Z" stroke="#0a1030" stroke-linejoin="round" stroke-width="4" fill="#fff"/>
-    <g stroke="#77f3d1" stroke-width="2.6" fill="none"><path d="M594 133l49-60m-18 59 27-32m11-47 10-12M1085 254l-6 10M1196 235v35l-9-10m9 10 9-10"/></g>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1200 300" role="img">
+<title>Seg2Sim</title><desc>A striped ball selected in a photograph becomes a bouncing object in a physics scene.</desc>
+<defs><g id="ball"><circle r="44" fill="#ff704f"/><path d="M-43-8Q0 18 43-8M-41 8Q0 34 41 8" stroke="#fff8cc" stroke-width="9" fill="none"/></g></defs>
+<path fill="#0c2536" d="M0 0h1200v300H0z"/>
+<text x="48" y="146" font-size="111" font-weight="bold" font-family="Arial,sans-serif" letter-spacing="-5" fill="#fff">Seg<tspan fill="#64ead1">2</tspan>Sim</text>
+<text x="53" y="211" font-family="Arial,sans-serif" font-size="33" fill="#cdf3ff">From pixels to physics</text>
+<path fill="#9ed4dc" d="M554 54h215v192H554z"/>
+<path fill="#488578" d="M554 148l215-40v138H554z"/>
+<use xlink:href="#ball" x="661" y="151"/>
+<circle cx="661" cy="151" r="51" stroke="#fff" stroke-width="4" fill="none" stroke-dasharray="8 5"/>
+<path stroke="#64ead1" stroke-width="6" fill="none" d="M791 150h51l-17-17m17 17-17 17M861 248h290"/>
+<path stroke="#fff" stroke-dasharray="7 8" stroke-width="4" fill="none" d="M869 60Q913 73 952 204Q1022 15 1123 196"/>
+<use xlink:href="#ball" x="952" y="204" opacity=".35"/>
+<use xlink:href="#ball" transform="translate(1031 108) rotate(40)"/>
 </svg>
